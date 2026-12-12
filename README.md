@@ -7,20 +7,21 @@ arithmetic is rebuilt by hand in NumPy and checked against it, and the speed is 
 one machine.
 
 **Live lab:** [dhirajdas18.github.io/quantization-from-scratch](https://dhirajdas18.github.io/quantization-from-scratch/):
-pick a clothing picture and see what the full-size network and its 8-bit copy each answer, both computed in your browser, with one weight scale per layer or per row.
+pick a clothing picture and see what the full-size network and its 8-bit copy each answer, both computed in your browser, with one weight scale per layer or per row; then round the weights to 6, 4, 3 or 2 bits and score 1,000 test pictures live.
 
 **Result so far:** the 8-bit copy is 3.98 times smaller (7.46 MB to 1.87 MB) and gives the same
 answer as the full network on 99.76% of the 10,000 test pictures (99.69 to 99.83 over 5 seeds).
 Test accuracy moves by −0.02 points on average (−0.07 to +0.02). The 8-bit arithmetic, rebuilt by
 hand in NumPy, gives PyTorch's outputs bit for bit. The 8-bit copy runs 2.7 times faster than
-float32 on an x86 server (Xeon), and 12 times slower on an Apple M6.
+float32 on an x86 server (Xeon), and 12 times slower on an Apple M6. Rounding only the weights,
+4 bits costs 0.1 points with one clipped scale per row, and 2 bits at least 6 points.
 
 ## Features
 
 - [x] The full network and its 8-bit copy: file size, test accuracy and agreement over 5 seeds, with PyTorch's `quantize_dynamic`
 - [x] 8-bit arithmetic by hand in NumPy, equal to PyTorch bit for bit: one scale per layer and one per output row
 - [x] Speed, measured honestly: Apple Silicon and x86, every PyTorch int8 engine, torchao, and NumPy
-- [ ] Where it breaks: 6, 4, 3 and 2 bits, smaller networks, outlier weights
+- [x] Where it breaks: 6, 4, 3 and 2 bits, smaller networks, outlier weights and clipped scales
 - [ ] The fair test: the 8-bit network against a plain float network of the same file size
 
 ## Findings
@@ -166,6 +167,57 @@ machine, so its numbers are noisier). Same PyTorch (2.15), same weights.
 - With all 12 threads instead of one, a single cold call of PyTorch int8 (qnnpack) on the Mac took
   8.1 ms against 2.7 ms for float32: still slower.
 
+### Where it breaks: 4 bits is fine with a clipped scale, 2 bits is not
+
+Here only the weights are rounded, to b bits, and the network then runs in float: this measures
+the weight rounding alone. The grid is symmetric with 2<sup>b</sup> − 1 levels (2 bits: −s, 0, +s),
+rounding half to even, and equals PyTorch's `fake_quantize_per_tensor_affine` /
+`fake_quantize_per_channel_affine` bit for bit. The scale s comes from the largest weight, or from
+a **clipped** value: a percentile of |w|, with weights beyond it pinned to the top level. The
+percentile was chosen on the 5,000 validation pictures only (seed 0, 1024-wide net, from 100 down
+to 90), once per bit width and scheme, then fixed for every network and seed.
+
+![Test accuracy against bits for the 1024-wide network](docs/t4_bits.png)
+
+| bits | one scale per layer, max \|w\| | per layer, clipped | one scale per row, max \|w\| | per row, clipped | percentile chosen (layer / row) |
+|---|---|---|---|---|---|
+| 8 | 88.6 (+0.0) | 88.6 (+0.0) | 88.6 (+0.0) | 88.6 (+0.0) | 100 / 100 |
+| 6 | 88.6 (+0.0) | 88.5 (−0.1) | 88.6 (−0.0) | 88.5 (−0.1) | 99.9 / 99 |
+| 4 | 85.1 (−3.5) | 88.2 (−0.4) | 86.6 (−2.0) | **88.5 (−0.1)** | 99.9 / 99.5 |
+| 3 | 42.4 (−46.2) | 87.4 (−1.2) | 76.0 (−12.6) | **87.9 (−0.7)** | 98 / 95 |
+| 2 | 10.0 (−78.6) | **82.5 (−6.0)** | 18.9 (−69.7) | 73.3 (−15.3) | 90 / 90 |
+
+Test accuracy (%) of the 1024-wide network, mean of 5 seeds (change from float32 in points);
+float32 is 88.6%.
+
+- **Down to 6 bits nothing happens.** Every scheme stays within 0.1 points of float.
+- **The largest weights decide when it breaks.** In each layer the biggest weight is 2.2 to 2.5
+  times the 99.9th percentile of |w|. With the scale set by that one weight, most weights round to
+  zero: at 4 bits, one scale per layer, 70 to 79% of each layer's weights become 0; at 2 bits,
+  99.9%, and the network answers at chance (10%). Clipping the scale gives up those few weights to
+  keep the rest: at 3 bits it turns −46.2 points into −1.2.
+- **One scale per row helps most when the scale is not clipped** (4 bits: −3.5 to −2.0; 3 bits:
+  −46.2 to −12.6). With a clipped scale it is the best scheme at 4 and 3 bits, but at 2 bits one
+  scale per layer does better (−6.0 against −15.3); I haven't tested why. Both 2-bit choices sit on
+  the edge of the percentile grid (90), where validation accuracy was still rising, so a lower
+  percentile might do better; the grid was not widened after the test scores were seen.
+
+![Change in accuracy against bits for four network widths](docs/t4_widths.png)
+
+| change in points, clipped scale | 784-32-32-10 | 784-128-128-10 | 784-512-512-10 | 784-1024-1024-10 |
+|---|---|---|---|---|
+| float32 accuracy | 87.3% | 88.6% | 88.6% | 88.6% |
+| 4 bits, per layer / per row | −8.4 / −4.0 | −0.6 / −0.3 | −0.3 / −0.2 | −0.4 / −0.1 |
+| 3 bits, per layer / per row | −14.3 / −7.4 | −2.5 / −1.2 | −1.0 / −0.7 | −1.2 / −0.7 |
+| 2 bits, per layer / per row | −39.9 / −43.5 | −12.1 / −17.8 | −8.4 / −16.4 | −6.0 / −15.3 |
+
+- **Small networks break first.** The 32-wide network (26,432 weights) loses 8.4 points at 4 bits
+  where the wider ones lose under 1. Each network was trained with the same recipe, for the epoch
+  count its own seed-0 validation loss picked (32: 30, the cap, still improving; 128: 15; 512: 9;
+  1024: 8). Above 128 wide, extra width buys little more tolerance.
+- This is weight rounding only. The 8-bit copy above also rounds each layer's input, which changes
+  more answers: at 8 bits, 23.6 per 10,000 against 19.4 for its weights alone.
+
 ## Quick start
 
 ```bash
@@ -175,6 +227,7 @@ uv run q8 report 1        # trains 5 networks if not cached (about 11 s each), r
 uv run q8 report 2        # the NumPy rebuild against PyTorch, about 2 minutes
 uv run q8 bench --out docs/data/t3_mac.json   # time every path here, about 2 minutes
 uv run q8 report 3        # merge with docs/data/t3_linux.json (from the "Speed benchmark" workflow)
+uv run q8 report 4        # bits, widths, clipping; trains 15 smaller networks if not cached
 ```
 
 ```python
@@ -196,9 +249,10 @@ quant.state_bytes(net), quant.state_bytes(q)
 | `q8/train.py` | Adam on CPU, the fixed epoch rule, weights cached per settings and seed in `runs/` |
 | `q8/quant.py` | The 8-bit copy with `quantize_dynamic` (one scale per layer or per row), file sizes, predictions and agreement |
 | `q8/numpy_int8.py` | The same 8-bit arithmetic by hand in NumPy, equal to PyTorch bit for bit |
+| `q8/fewbits.py` | Rounds only the weights to 2 to 8 bits (max or clipped scale, per layer or per row), equal to PyTorch's fake quantisation |
 | `q8/bench.py` | Times float32 against every 8-bit path on one thread and records the machine |
 | `q8/report.py`, `q8/cli.py` | `q8 report <topic>`: charts and the numbers behind them in `docs/` |
-| `site/mlp.js`, `site/int8.js` | The float network and its 8-bit arithmetic in JavaScript for the live lab, tested against NumPy through Node (the 8-bit one bit for bit) |
+| `site/mlp.js`, `site/int8.js`, `site/fewbits.js` | The float network, its 8-bit arithmetic and the fewer-bits rounding in JavaScript for the live lab, tested against NumPy through Node (the rounding bit for bit) |
 
 - **Test pictures are only scored.** The epoch count came from validation loss; nothing is tuned on
   the test set.
