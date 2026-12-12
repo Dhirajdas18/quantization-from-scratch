@@ -39,11 +39,14 @@ and its validation loss was lowest after epoch 8 (0.314), so every seed trains f
 
 ### 8 bits per weight: 3.98 times smaller, same answers on 99.76% of pictures
 
-Each layer's weights $w$ get one scale $s$, chosen so the largest weight lands on 127:
+Each layer's weights $w$ get one scale $s$, so that the range from $-\max|w|$ to $\max|w|$ is
+spread over the 255 steps of a signed byte:
 
-$$s = \frac{\max |w|}{127}, \qquad q = \mathrm{round}\!\left(\frac{w}{s}\right) \in [-127, 127], \qquad w \approx s\,q$$
+$$s = \frac{\max |w|}{127.5}, \qquad q = \mathrm{round}\!\left(\frac{w}{s}\right) \in [-128, 127], \qquad w \approx s\,q$$
 
-$q$ fits in one byte. PyTorch's `quantize_dynamic` does this for every dense layer. At run time
+$q$ fits in one byte. These are PyTorch's exact choices, checked on the trained layers: the scale
+is $\max|w|/127.5$, zero stays exactly 0, and the weight with the largest size lands on −128 or
+just past 127, which is clipped to 127. PyTorch's `quantize_dynamic` does this for every dense layer. At run time
 it also rounds each layer's input to 8 bits, multiplies integers, and scales the result back to
 float.
 

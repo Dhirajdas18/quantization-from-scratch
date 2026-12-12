@@ -71,7 +71,7 @@ def disagreements(out: Path, seed: int) -> None:
     lf, lq = quant.predict(net, X), quant.predict(quant.quantize(net), X)
     idx = np.flatnonzero(lf.argmax(1) != lq.argmax(1))
     cols = 9
-    nrows = -(-len(idx) // cols)
+    nrows = max(1, -(-len(idx) // cols))  # one empty row when the copies never disagree
     style()
     fig, axes = plt.subplots(nrows, cols, figsize=(cols * 1.35, nrows * 1.75 + 0.5))
     for ax in np.ravel(axes):
