@@ -8,7 +8,7 @@ const scheme = () => document.querySelector('input[name="scheme"]:checked').valu
 
 const bitsChosen = () => Number(document.querySelector('input[name="bits"]:checked').value);
 const scored = {}; // "bits-scheme" -> {acc, accFloat, agree}
-let worker = null;
+let asked = new Set(), worker = null, fbFailed = false;
 
 const mb = (b) => `${(b / 1e6).toFixed(2)} MB`;
 
@@ -122,7 +122,7 @@ async function load() {
     buildGrid();
     markGrid();
     pick(current ?? 0);
-    await startWorker(meta, buf);
+    startWorker(meta, buf).catch((e) => fbFail(`Could not load the test pictures (${e.message}).`));
   } catch (e) {
     $("readout").textContent = `Could not load the network (${e.message}). Check your connection and try again.`;
     $("retry").hidden = false;
@@ -136,23 +136,34 @@ async function startWorker(meta, buf) {
     fetch("data/test1k.json").then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); }),
   ]);
   worker?.terminate();
+  asked = new Set(); // jobs queued in the old worker died with it
+  fbFailed = false;
   worker = new Worker(new URL("./fewbits-worker.js", import.meta.url), { type: "module" });
-  worker.onmessage = ({ data }) => { scored[data.key] = data; showBits(); };
-  worker.onerror = () => { $("fb-result").textContent = "Scoring failed in this browser."; };
+  worker.onmessage = ({ data }) => { asked.delete(data.key); scored[data.key] = data; showBits(); };
+  worker.onerror = () => fbFail("Scoring failed in this browser.");
   worker.postMessage({ type: "init", weights: buf.slice(0), meta, pixels: px, labels: sub.labels });
   showBits();
 }
 
+function fbFail(msg) {
+  fbFailed = true;
+  worker?.terminate();
+  worker = null;
+  asked = new Set();
+  $("bits").removeAttribute("aria-busy");
+  $("fb-result").textContent = `${msg} Reload the page to try again.`;
+}
+
 function showBits() {
-  if (!worker) return;
+  if (!worker || fbFailed) return;
   const b = bitsChosen(), sc = scheme(), key = `${b}-${sc}`;
   const r = scored[key];
   const box = $("bits");
   if (!r) {
     box.setAttribute("aria-busy", "true");
     $("fb-result").textContent = `Scoring 1,000 pictures with ${b}-bit weights…`;
-    if (!scored[`${key}-asked`]) {
-      scored[`${key}-asked`] = true;
+    if (!asked.has(key)) {
+      asked.add(key);
       worker.postMessage({ key, bits: b, perChannel: sc === "channel" });
     }
     return;
