@@ -30,6 +30,12 @@ select = ["E", "F", "I", "B", "UP"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+filterwarnings = [
+    # torch 2.15 deprecates torch.ao quantization; the post's call is still what is measured
+    "ignore:.*torch.ao.quantization.*",
+    "ignore:.*quantized tensor creation functions.*:UserWarning",
+    "ignore:Currently, qnnpack incorrectly ignores reduce_range:UserWarning",
+]
 
 [dependency-groups]
 dev = [
