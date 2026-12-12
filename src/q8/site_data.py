@@ -8,10 +8,13 @@ import json
 from pathlib import Path
 
 import numpy as np
+import torch
 from torch import nn
 
-from q8 import data, quant, train
+from q8 import data, models, quant, train
 from q8 import numpy_int8 as ni
+
+SITE = Path(__file__).resolve().parents[2] / "site"
 
 
 def weights_bin(net: nn.Module) -> tuple[bytes, dict]:
@@ -21,6 +24,19 @@ def weights_bin(net: nn.Module) -> tuple[bytes, dict]:
     blob = b"".join(a.tobytes() for a in arrays)
     return blob, {"shapes": [list(a.shape) for a in arrays],
                   "sha256": hashlib.sha256(blob).hexdigest()}
+
+
+def load_shipped() -> nn.Module:
+    """The lab's seed-0 network from site/weights, the same on every machine."""
+    meta = json.loads((SITE / "weights" / "mlp-s0.json").read_text())
+    flat = np.frombuffer((SITE / "weights" / "mlp-s0.bin").read_bytes(), "<f4")
+    net, at = models.mlp(), 0
+    with torch.no_grad():
+        for p, shape in zip(net.parameters(), meta["shapes"], strict=True):
+            n = int(np.prod(shape))
+            p.copy_(torch.from_numpy(flat[at:at + n].reshape(shape).copy()))
+            at += n
+    return net.eval()
 
 
 def grid_indices(y: np.ndarray, disagree: np.ndarray) -> list[int]:
