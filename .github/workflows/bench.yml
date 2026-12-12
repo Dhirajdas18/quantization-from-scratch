@@ -1,8 +1,8 @@
 name: Speed benchmark
 on:
   workflow_dispatch:
-# Manual only: timing on a shared cloud runner is noisy, so it is run on purpose and the json is
-# committed as docs/data/t3_linux.json by hand.
+# Manual only: timing on a shared cloud runner is noisy, so it is run on purpose: 3 separate runs
+# on 1 thread and 3 on every core; the files are committed to docs/data/t3/ by hand.
 permissions:
   contents: read
 jobs:
@@ -18,8 +18,13 @@ jobs:
           path: ~/.cache/q8
           key: fashion-mnist-v1
       - run: uv sync --locked
-      - run: uv run q8 bench --out t3_linux.json
+      - run: |
+          nproc
+          for r in 1 2 3; do
+            uv run q8 bench --threads 1 --out t3/linux_t1_r$r.json
+            uv run q8 bench --threads all --out t3/linux_tall_r$r.json
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: t3-linux
-          path: t3_linux.json
+          path: t3/

@@ -122,16 +122,41 @@ def topic2(out: Path = Path("docs"), seeds=range(5), charts: bool = True) -> dic
     return t2
 
 
+RUN_GROUPS = {"mac": "mac_t1", "linux": "linux_t1", "mac_all": "mac_tall",
+              "linux_all": "linux_tall", "apple": "apple"}
+
+
+def merge_runs(runs: list[dict]) -> dict:
+    """Several independent runs of one benchmark: per variant and batch, the median of the runs'
+    medians and the lowest and highest run. Answers are from the first run; agreement of every
+    run is kept so a run that answered differently shows."""
+    timing = {k: {b: {"median": float(np.median([r["timing"][k][b]["median"] for r in runs])),
+                      "run_min": min(r["timing"][k][b]["median"] for r in runs),
+                      "run_max": max(r["timing"][k][b]["median"] for r in runs),
+                      "runs": len(runs)} for b in v} for k, v in runs[0]["timing"].items()}
+    quality = {k: {**q, "agree_by_run": [r["quality"][k]["agree"] for r in runs]}
+               for k, q in runs[0]["quality"].items()}
+    return {"env": runs[0]["env"], "timing": timing, "quality": quality,
+            "skipped": runs[0].get("skipped", {}), "rule": runs[0].get("rule")}
+
+
 def topic3(out: Path = Path("docs"), charts: bool = True) -> dict:
-    """Merge the two machines' benchmark files: speed-up = float32 time / variant time."""
-    runs = {m: json.loads((out / "data" / f"t3_{m}.json").read_text()) for m in ("mac", "linux")}
-    speedup = {m: {k: {b: r["timing"]["torch_f32"][b]["median"] / t["median"]
-                       for b, t in v.items()} for k, v in r["timing"].items()}
-               for m, r in runs.items()}
-    t3 = {"machines": list(runs), "env": {m: r["env"] for m, r in runs.items()},
-          "timing": {m: r["timing"] for m, r in runs.items()},
-          "quality": {m: r["quality"] for m, r in runs.items()},
-          "skipped": {m: r["skipped"] for m, r in runs.items()},
+    """Merge every benchmark group (docs/data/t3/<group>_r<n>.json, 3 runs each): speed-up =
+    PyTorch float32 time of the same group / variant time."""
+    groups = {}
+    for name, stem in RUN_GROUPS.items():
+        files = sorted((out / "data" / "t3").glob(f"{stem}_r*.json"))
+        if files:
+            groups[name] = merge_runs([json.loads(f.read_text()) for f in files])
+    speedup = {m: {k: {b: g["timing"]["torch_f32"][b]["median"] / t["median"]
+                       for b, t in v.items()} for k, v in g["timing"].items()}
+               for m, g in groups.items()}
+    t3 = {"machines": [m for m in ("mac", "linux") if m in groups], "groups": list(groups),
+          "env": {m: g["env"] for m, g in groups.items()},
+          "timing": {m: g["timing"] for m, g in groups.items()},
+          "quality": {m: g["quality"] for m, g in groups.items()},
+          "skipped": {m: g["skipped"] for m, g in groups.items()},
+          "rule": {m: g["rule"] for m, g in groups.items()},
           "speedup": speedup, "post_ms": POST["ms_per_1000"]}
     (out / "data" / "t3.json").write_text(json.dumps(t3, indent=1))
     if charts:

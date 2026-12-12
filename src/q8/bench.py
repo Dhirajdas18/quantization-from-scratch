@@ -116,9 +116,10 @@ def env() -> dict:
 
 
 def run(net: nn.Module, X: np.ndarray, y: np.ndarray, batches=(1, 64, 1000),
-        repeats: dict | None = None) -> dict:
-    """Two timing passes (fixed order, then reversed); each variant keeps its slower median."""
-    torch.set_num_threads(1)
+        repeats: dict | None = None, threads: int = 1) -> dict:
+    """Two timing passes (fixed order, then reversed); each variant keeps its slower median.
+    threads: PyTorch CPU threads (1 = the post's setting; os.cpu_count() = every core)."""
+    torch.set_num_threads(threads)
     repeats = repeats or REPEATS
     v = variants(net)
     ok = {k: f for k, f in v.items() if callable(f)}
@@ -134,4 +135,4 @@ def run(net: nn.Module, X: np.ndarray, y: np.ndarray, batches=(1, 64, 1000),
             timing[k][str(b)] = max((p[k] for p in passes), key=lambda t: t["median"])
     return {"env": env(), "timing": timing, "quality": quality,
             "skipped": {k: f for k, f in v.items() if isinstance(f, str)},
-            "rule": "1 thread; 5 warm-up calls; median of repeats; slower of 2 passes"}
+            "rule": f"{threads} thread(s); 5 warm-up calls; median of repeats; slower of 2 passes"}

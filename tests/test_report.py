@@ -64,21 +64,30 @@ def test_report_topic2_shape(tmp_path, monkeypatch):
 
 
 def test_report_topic3_merges(tmp_path):
-    def fake(system, f32, int8):
+    def fake(system, f32, int8, agree=0.99):
         t = lambda ms: {"median": ms, "min": ms, "p90": ms}  # noqa: E731
-        return {"env": {"system": system, "cpu": "cpu"}, "skipped": {},
+        return {"env": {"system": system, "cpu": "cpu"}, "skipped": {}, "rule": "r",
                 "timing": {"torch_f32": {"1": t(f32 * 10), "1000": t(f32)},
                            "torch_ao_int8[x]": {"1": t(int8 * 10), "1000": t(int8)}},
                 "quality": {"torch_f32": {"acc": 0.9, "agree": 1.0},
-                            "torch_ao_int8[x]": {"acc": 0.89, "agree": 0.99}}}
-    (tmp_path / "data").mkdir()
-    (tmp_path / "data" / "t3_mac.json").write_text(json.dumps(fake("Darwin", 2.0, 30.0)))
-    (tmp_path / "data" / "t3_linux.json").write_text(json.dumps(fake("Linux", 20.0, 5.0)))
+                            "torch_ao_int8[x]": {"acc": 0.89, "agree": agree}}}
+    d = tmp_path / "data" / "t3"
+    d.mkdir(parents=True)
+    for r, (f, q) in enumerate([(2.0, 30.0), (2.2, 28.0), (1.8, 35.0)], 1):
+        (d / f"mac_t1_r{r}.json").write_text(json.dumps(fake("Darwin", f, q, 0.99 + r / 1000)))
+    (d / "linux_t1_r1.json").write_text(json.dumps(fake("Linux", 20.0, 5.0)))
     t3 = report.topic3(tmp_path, charts=False)
-    assert t3["machines"] == ["mac", "linux"]
+    assert t3["machines"] == ["mac", "linux"] and t3["groups"] == ["mac", "linux"]
+    m = t3["timing"]["mac"]["torch_ao_int8[x]"]["1000"]
+    assert m == {"median": 30.0, "run_min": 28.0, "run_max": 35.0, "runs": 3}
     assert t3["speedup"]["mac"]["torch_ao_int8[x]"]["1000"] == 2.0 / 30.0
     assert t3["speedup"]["linux"]["torch_ao_int8[x]"]["1"] == 4.0
+    assert t3["quality"]["mac"]["torch_ao_int8[x]"]["agree_by_run"] == [0.991, 0.992, 0.993]
     assert json.loads((tmp_path / "data" / "t3.json").read_text()) == t3
+    (d / "apple_r1.json").write_text(json.dumps(fake("Darwin", 2.5, 0.25)))
+    t3 = report.topic3(tmp_path, charts=False)
+    assert t3["speedup"]["apple"]["torch_ao_int8[x]"]["1000"] == 10.0
+    assert "apple" not in t3["machines"]
 
 
 def test_pick_pct_ties_to_less_clipping():

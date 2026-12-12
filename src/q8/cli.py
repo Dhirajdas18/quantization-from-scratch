@@ -1,4 +1,5 @@
-"""q8 train --seed S [--epochs E] | q8 report <topic> | q8 bench --out FILE"""
+"""q8 train --seed S [--epochs E] | q8 report <topic> | q8 bench --out FILE |
+q8 bench-apple --out FILE (macOS: Core ML and MLX)"""
 
 import argparse
 import json
@@ -24,16 +25,36 @@ def main() -> None:
     r.add_argument("topic", type=int)
     b = sub.add_parser("bench")
     b.add_argument("--out", required=True)
+    b.add_argument("--threads", default="1", help='"1" (the post\'s setting) or "all" cores')
+    ap = sub.add_parser("bench-apple")
+    ap.add_argument("--out", required=True)
     a = p.parse_args()
+    if a.cmd == "bench-apple":
+        import tempfile
+        import warnings
+        from pathlib import Path
+
+        from q8 import apple, data, site_data
+        warnings.simplefilter("ignore")
+        s = data.splits()
+        X, y = s["test"]
+        with tempfile.TemporaryDirectory() as tmp:
+            res = apple.run(site_data.load_shipped(), X, y, s["train"][0][:256], Path(tmp))
+        Path(a.out).parent.mkdir(parents=True, exist_ok=True)
+        Path(a.out).write_text(json.dumps(res, indent=1))
+        print(json.dumps({k: v["1000"]["median"] for k, v in res["timing"].items()}, indent=1))
+        return
     if a.cmd == "bench":
-        _single_thread()
+        if a.threads == "1":
+            _single_thread()
         import warnings
         from pathlib import Path
 
         from q8 import bench, data, site_data
         warnings.simplefilter("ignore")
         X, y = data.splits()["test"]
-        res = bench.run(site_data.load_shipped(), X, y)
+        threads = 1 if a.threads == "1" else os.cpu_count()
+        res = bench.run(site_data.load_shipped(), X, y, threads=threads)
         Path(a.out).parent.mkdir(parents=True, exist_ok=True)
         Path(a.out).write_text(json.dumps(res, indent=1))
         print(json.dumps({k: v["1000"]["median"] for k, v in res["timing"].items()}, indent=1))
