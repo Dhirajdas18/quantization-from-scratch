@@ -12,8 +12,10 @@ pick a clothing picture and see what the full-size network and its 8-bit copy ea
 **Result:** the 8-bit copy is 3.98 times smaller (7.46 MB to 1.87 MB) and gives the same
 answer as the full network on 99.76% of the 10,000 test pictures (99.69 to 99.83 over 5 seeds).
 Test accuracy moves by −0.02 points on average (−0.07 to +0.02). The 8-bit arithmetic, rebuilt by
-hand in NumPy, gives PyTorch's outputs bit for bit. The 8-bit copy runs 2.7 times faster than
-float32 on an x86 server (Xeon), and 12 times slower on an Apple M6. Rounding only the weights,
+hand in NumPy, gives PyTorch's outputs bit for bit. The 8-bit copy runs about 3 times faster than
+float32 on an x86 server (Xeon, 2.8 to 3.1 times on one thread) and 12 times slower on an Apple
+M6 through PyTorch; through Apple's Core ML on the Neural Engine it takes 0.29 ms per 1,000
+pictures, 15 times less than the Xeon's fastest 8-bit path on all its cores. Rounding only the weights,
 4 bits costs 0.1 points with one clipped scale per row, and 2 bits at least 6 points. A float
 network of the same file size (393 wide) ties with the 8-bit copy: 8 bits pays only when space is
 tighter than the network needs.
@@ -125,49 +127,81 @@ pictures, for all 5 seeds and both scale choices below.
   than inside a batch of 10,000. 12.8 pictures (10 to 14) change answer between the two. The lab
   scores one picture at a time.
 
-### Speed: 2.7 times faster on an x86 server, 12 times slower on this Mac
+### Speed: about 3 times faster on an x86 server, 12 times slower on this Mac through PyTorch
 
-The same seed-0 network, timed on one CPU thread: 5 warm-up calls, then the median of 50 calls
-(1,000 for single pictures), in two passes with the order reversed; the slower pass counts. Two
-machines: this Mac (Apple M6) and a GitHub Actions Linux runner (Intel Xeon 6975P-C, a shared cloud
-machine, so its numbers are noisier). Same PyTorch (2.15), same weights.
+The same seed-0 network on two machines: this Mac (Apple M6, 12 cores) and a GitHub Actions Linux
+runner (Intel Xeon Platinum 8573C, 4 cores; a shared cloud machine). Rule: 5 warm-up calls, then
+the median of 50 calls (1,000 for single pictures), in two passes with the order reversed (the
+slower pass counts). Every benchmark was run 3 separate times and the tables show the median of
+the 3 runs: 113 of 135 timings varied by 5% or less between runs, the graphics-chip rows by up to
+45% (all ranges in `docs/data/t3.json`). PyTorch 2.15 on both.
 
-![Time per 1,000 pictures for every path on both machines](docs/t3_speed.png)
+![Time per 1,000 pictures for every path on both machines, one thread](docs/t3_speed.png)
 
-| ms per 1,000 pictures, batches of 1,000 | Apple M6 | Xeon 6975P-C |
+| ms per 1,000 pictures, batches of 1,000 | Apple M6, 1 thread | Xeon 8573C, 1 thread | Apple M6, all 12 cores | Xeon 8573C, all 4 cores |
+|---|---|---|---|---|
+| PyTorch float32 | **2.48** | 23.2 | **2.20** | 11.6 |
+| PyTorch int8 (`quantize_dynamic`), qnnpack | 30.4 (12× slower) | 114 | 4.70 | 61.9 |
+| PyTorch int8, x86 / fbgemm engine | not available | 8.19 (2.8× faster) | not available | 4.46 |
+| PyTorch int8, oneDNN engine | not available | **7.55 (3.1× faster)** | not available | **4.32** |
+| torchao int8 (weights and inputs) | 21.9 | 17.4 | 5.58 | 9.25 |
+| torchao int8, weights only | 2.68 | 23.9 | 2.40 | 12.2 |
+| NumPy float32 | 2.93 | 24.4 | 2.68 | 13.6 |
+| NumPy int8, by hand | 504 | 896 | 505 | 896 |
+
+| ms per 1,000 pictures, one picture at a time, 1 thread | Apple M6 | Xeon 8573C |
 |---|---|---|
-| PyTorch float32 | **2.5** | 19.7 |
-| PyTorch int8 (`quantize_dynamic`), qnnpack | 30.5 (12× slower) | 89.6 (4.5× slower) |
-| PyTorch int8, x86 / fbgemm engine | not available | **7.3 (2.7× faster)** |
-| PyTorch int8, oneDNN engine | not available | **3.4 (5.9× faster)** |
-| torchao int8 (weights and inputs) | 22.0 (8.7× slower) | 10.5 (1.9× faster) |
-| torchao int8, weights only | 2.8 (1.1× slower) | 20.7 (1.05× slower) |
-| NumPy float32 | 3.1 | 21.2 |
-| NumPy int8, by hand | 507 | 843 |
+| PyTorch float32 | **21.0** | 303 |
+| PyTorch int8, qnnpack | 271 | 530 |
+| PyTorch int8, x86 / fbgemm | not available | **105 (2.9× faster)** |
 
-| ms per 1,000 pictures, one picture at a time | Apple M6 | Xeon 6975P-C |
-|---|---|---|
-| PyTorch float32 | **22.8** | 302 |
-| PyTorch int8, qnnpack | 271 | 434 |
-| PyTorch int8, x86 / fbgemm | not available | **86 (3.5× faster)** |
-
-- **The post's speed-up is real on x86.** It reports 34.6 to 11.1 ms (3.1×); the x86 and fbgemm
-  engines here give 19.7 to 7.3 ms (2.7×) on batches of 1,000 and 3.5× one picture at a time. Their
-  agreement with the float network, 99.71%, is the post's figure exactly; qnnpack's is 99.82%.
-  fbgemm rounds each layer's input to 7 bits by default (`reduce_range`), qnnpack ignores that
-  setting, so they round differently.
-- **On this Mac every 8-bit path is slower.** PyTorch's int8 takes 12 times as long as float32 and
-  torchao's 8.7 times. Only "weights only" comes close (2.8 against 2.5 ms): it stores int8 but turns
-  the weights back into floats for the multiplication. The Mac's float32 is also 7.8 times faster
-  than the Xeon's. Why the int8 kernels are so slow here, I haven't tested.
-- **The engine matters more than the number of bits.** On the same Xeon, PyTorch's int8 runs at 3.4,
-  7.3 or 89.6 ms depending on the engine: oneDNN, x86/fbgemm or qnnpack (built for phones).
+- **The post's speed-up is real on x86.** It reports 34.6 to 11.1 ms (3.1×); here the x86 and
+  oneDNN engines give 2.8 to 3.1× on one thread. Their agreement with the float network, 99.71%,
+  is the post's figure exactly; qnnpack's is 99.82%. fbgemm rounds each layer's input to 7 bits by
+  default (`reduce_range`), qnnpack ignores that setting, so they round differently.
+- **The runner's CPU changes between runs.** An earlier single run landed on a Xeon 6975P-C, where
+  oneDNN was 5.9 times faster than float32 (3.4 against 19.7 ms); on this 8573C it is 3.1 times.
+  The speed-up depends on the exact chip.
+- **On this Mac every PyTorch 8-bit path is slower than float32**, on one thread (12 times) and on
+  all 12 cores (2.1 times). Only "weights only" comes close: it stores int8 but turns the weights
+  back into floats for the multiplication. Apple's float32 maths is fast (9 times the Xeon's on one
+  thread) and PyTorch's only 8-bit engine for Apple chips, qnnpack, was built for phones. Why its
+  kernels are this slow here, I haven't measured inside them.
 - **Integer maths in NumPy is slow.** NumPy sends float matrix products to an optimised library
   (Accelerate on the Mac, OpenBLAS on Linux) but multiplies integers with its own plain loops, so the
-  hand-written int8 network is 160 times slower than NumPy float32 on the Mac. It is there to be
+  hand-written int8 network is 170 times slower than NumPy float32 on the Mac. It is there to be
   checked, not to be fast.
-- With all 12 threads instead of one, a single cold call of PyTorch int8 (qnnpack) on the Mac took
-  8.1 ms against 2.7 ms for float32: still slower.
+
+#### Apple's own tools: 15 times faster than the Xeon's best 8-bit on all its cores
+
+PyTorch can only use the Mac's CPU. Apple's Core ML can also send the network to the graphics
+chip or to the Neural Engine (Apple's chip for neural-network maths); MLX runs on the CPU or the
+graphics chip. Same network and timing rule, 3 runs; these tools choose their own threads and
+chips. Core ML's 8-bit input ranges are calibrated on 256 training pictures; the test pictures
+are only scored. MLX groups weights in 64s and 784 is not a multiple of 64, so each picture gets 48
+zero pixels and the first layer 48 zero columns (same answers). Core ML 9.0, MLX 0.32.5.
+
+| ms per 1,000 pictures | batches of 1,000 | batches of 64 | one at a time | same answer as float |
+|---|---|---|---|---|
+| Core ML int8 weights and inputs, Neural Engine | **0.29** | 2.55 | 31.6 | 99.76% |
+| Core ML float16, Neural Engine | 0.37 | 2.61 | 30.8 | 100% |
+| Core ML int8 weights, graphics chip | 0.67 | 4.24 | 32.0 | 99.85% |
+| MLX int8 weights, graphics chip | 0.71 | 5.46 | 174 | 99.93% |
+| PyTorch float32, Mac, all 12 cores | 2.20 | 5.51 | **21.0** | 100% |
+| PyTorch int8 (oneDNN), Xeon, all 4 cores | 4.32 | 7.80 | 164 | 99.71% |
+| MLX int8 weights, CPU | 205 | 205 | 232 | 99.93% |
+
+- **On the Neural Engine the 8-bit network takes 0.29 ms per 1,000 pictures**: 15 times less than
+  the Xeon's fastest 8-bit path on all 4 of its cores, 26 times less than on one, and 7.6 times
+  less than PyTorch float32 on all the Mac's cores. A server with many more cores was not tested.
+- **The chip does most of it, not the 8 bits.** float16 on the same Neural Engine takes 0.37 ms.
+- **One picture at a time, plain PyTorch on the Mac's CPU is fastest** (21 ms per 1,000). Handing a
+  single picture to Core ML costs more than the maths.
+- **MLX's 8-bit is fast only on the graphics chip.** On the CPU it is 93 times slower than
+  PyTorch float32 on all cores.
+- **Checked before timing:** Core ML's converter warns it was tested up to PyTorch 2.7. Its float32
+  model's scores differ from PyTorch's by at most 4.6e-5 on all 10,000 test pictures, and every
+  batch size's 8-bit model agrees with float on at least 99.7% of the first 1,000.
 
 ### Where it breaks: 4 bits is fine with a clipped scale, 2 bits is not
 
@@ -263,7 +297,7 @@ in the previous section), since PyTorch has no 4-bit kernel to run them.
 |---|---|---|
 | Does the 8-bit copy keep the answers? | Same answer on 99.76% of test pictures; accuracy −0.02 points | 8 bits per weight |
 | How much smaller? | 3.98 times on disk (7.46 to 1.87 MB) | 8 bits per weight |
-| Is it faster? | Depends on the engine: 2.7 to 5.9 times faster on an x86 server, 12 times slower on an Apple M6 | Speed |
+| Is it faster? | Depends on the chip and the tool: 2.8 to 3.1 times faster on an x86 server, 12 times slower on an Apple M6 through PyTorch, 0.29 ms per 1,000 pictures through Core ML on the Neural Engine | Speed |
 | How few bits for the weights? | 6 bits cost nothing; 4 bits −0.1 and 3 bits −0.7 points with one clipped scale per row; 2 bits at least −6 | Where it breaks |
 | What breaks it first? | A scale set by the largest weight (2.2 to 2.5 times the 99.9th percentile), and small networks | Where it breaks |
 | Better than a smaller float network? | Not at the post's size (a tie); yes when space is tight (+1.2 points at about 110 kB) | The fair test |
@@ -280,8 +314,10 @@ uv sync
 uv run pytest -q          # includes the JavaScript tests when Node is installed
 uv run q8 report 1        # trains 5 networks if not cached (about 11 s each), rebuilds docs/
 uv run q8 report 2        # the NumPy rebuild against PyTorch, about 2 minutes
-uv run q8 bench --out docs/data/t3_mac.json   # time every path here, about 2 minutes
-uv run q8 report 3        # merge with docs/data/t3_linux.json (from the "Speed benchmark" workflow)
+uv run q8 bench --threads 1 --out docs/data/t3/mac_t1_r1.json    # every path, about 2 minutes
+uv run q8 bench --threads all --out docs/data/t3/mac_tall_r1.json
+uv run q8 bench-apple --out docs/data/t3/apple_r1.json            # macOS: Core ML and MLX
+uv run q8 report 3        # merges every run in docs/data/t3/ (Linux files: "Speed benchmark" workflow)
 uv run q8 report 4        # bits, widths, clipping; trains 15 smaller networks if not cached
 uv run q8 report 5        # the same-size float rival (393 wide) and the size curve
 ```
@@ -306,6 +342,7 @@ quant.state_bytes(net), quant.state_bytes(q)
 | `q8/quant.py` | The 8-bit copy with `quantize_dynamic` (one scale per layer or per row), file sizes, predictions and agreement |
 | `q8/numpy_int8.py` | The same 8-bit arithmetic by hand in NumPy, equal to PyTorch bit for bit |
 | `q8/fewbits.py` | Rounds only the weights to 2 to 8 bits (max or clipped scale, per layer or per row), equal to PyTorch's fake quantisation |
+| `q8/apple.py` | The same network through Core ML (CPU, graphics chip, Neural Engine) and MLX, float and 8-bit, timed with the same rule (macOS) |
 | `q8/bench.py` | Times float32 against every 8-bit path on one thread and records the machine |
 | `q8/report.py`, `q8/cli.py` | `q8 report <topic>`: charts and the numbers behind them in `docs/` |
 | `site/mlp.js`, `site/int8.js`, `site/fewbits.js` | The float network, its 8-bit arithmetic and the fewer-bits rounding in JavaScript for the live lab, tested against NumPy through Node (the rounding bit for bit) |
