@@ -11,12 +11,13 @@ pick a clothing picture and see what the full-size network and its 8-bit copy ea
 
 **Result so far:** the 8-bit copy is 3.98 times smaller (7.46 MB to 1.87 MB) and gives the same
 answer as the full network on 99.76% of the 10,000 test pictures (99.69 to 99.83 over 5 seeds).
-Test accuracy moves by −0.02 points on average (−0.07 to +0.02).
+Test accuracy moves by −0.02 points on average (−0.07 to +0.02). The 8-bit arithmetic, rebuilt by
+hand in NumPy, gives PyTorch's outputs bit for bit.
 
 ## Features
 
 - [x] The full network and its 8-bit copy: file size, test accuracy and agreement over 5 seeds, with PyTorch's `quantize_dynamic`
-- [ ] 8-bit arithmetic by hand in NumPy, checked against PyTorch: one scale per layer and one per output row
+- [x] 8-bit arithmetic by hand in NumPy, equal to PyTorch bit for bit: one scale per layer and one per output row
 - [ ] Speed, measured honestly: Apple Silicon and x86, PyTorch's two int8 paths and NumPy
 - [ ] Where it breaks: 6, 4, 3 and 2 bits, smaller networks, outlier weights
 - [ ] The fair test: the 8-bit network against a plain float network of the same file size
@@ -75,12 +76,58 @@ float.
 
 ![The 18 test pictures where seed 0's two copies give different answers](docs/t1_disagree.png)
 
+### 8-bit arithmetic by hand: equal to PyTorch to the last bit
+
+`q8/numpy_int8.py` redoes what PyTorch's int8 layer does, in NumPy, one step at a time. For one
+dense layer with input $h$ (a whole batch), weights $W$ and bias $b$:
+
+1. **Weights**, once: $s_w = \max|W| / 127.5$, $q_w = \mathrm{round}(W \cdot \tfrac{1}{s_w})$, clipped to $[-128, 127]$.
+2. **Inputs**, for every batch: $lo = \min(0, \min h)$, $hi = \max(0, \max h)$,
+   $s_x = (hi - lo)/255$, zero point $z = \mathrm{round}(-lo / s_x)$, and
+   $q_x = \mathrm{round}(h \cdot \tfrac{1}{s_x}) + z$, clipped to $[0, 255]$. After a ReLU every input
+   is ≥ 0, so $z = 0$.
+3. **Integers only:** $\mathrm{acc} = (q_x - z)\, q_w^{\top}$, summed exactly in 32-bit integers.
+4. **Back to float:** $\mathrm{out} = \mathrm{acc} \cdot (s_x\, s_w) + b$.
+
+A worked example with 3 weights 0.30, −0.12, 0.05 (so $s_w = 0.30/127.5$, $q_w$ = 127, −51, 21) and
+inputs 0.20, 0, 0.75 (so $s_x = 0.75/255$, $q_x$ = 68, 0, 255):
+acc = 68·127 + 0·(−51) + 255·21 = 13,991, and 13,991 · $s_x s_w$ = 0.0968. The float answer is 0.0975.
+
+Rounding is half to even, and PyTorch multiplies by $1/s$ instead of dividing by $s$. Both
+details matter: dividing, or rounding halves up, changes a few of the 8-bit values, and the outputs
+stop matching. With them, the NumPy logits equal PyTorch's **bit for bit** on all 10,000 test
+pictures, for all 5 seeds and both scale choices below.
+
+![Test pictures whose answer changes, for each rounding alone and together](docs/t2_split.png)
+
+| 5 seeds: mean, min to max | one scale per layer | one scale per row |
+|---|---|---|
+| weight error ‖W − s·q‖ / ‖W‖, layers 1, 2, 3 | 2.6%, 2.4%, 2.7% | 0.97%, 1.2%, 1.6% |
+| weights rounded to exactly 0 | 4.0 to 4.9% per layer | 1.4 to 2.7% per layer |
+| test accuracy | 88.57% (88.30 to 88.79) | 88.60% (88.29 to 88.81) |
+| same answer as the float network | 99.76% (99.69 to 99.83) | 99.83% (99.73 to 99.90) |
+| the same, one picture at a time | 99.80% (99.76 to 99.87) | 99.87% (99.76 to 99.94) |
+| raw size | 1,869,876 B | 1,878,096 B |
+
+- **Rounding the weights changes more answers than rounding the inputs.** With only the weights
+  rounded, 19.4 pictures in 10,000 change answer (12 to 25); with only the inputs, 9.6 (7 to 15);
+  with both, 23.6, fewer than the two added up.
+- **One scale per row helps, a little.** Each of the 1,024 rows gets its own scale, so a row of
+  small weights is no longer rounded on a grid sized for the biggest weight in the layer. Weight
+  error falls by 40 to 63% per layer, and changed answers fall from 23.6 to 16.8 (equal on seed 0, fewer on the
+  other 4). It costs 2,058 scales instead of 3: 8 kB, the file is 3.97 times smaller instead of 3.99.
+- **The same picture can get a different answer depending on its batch.** The input scale comes from
+  the largest value in the whole batch, so a picture scored alone is rounded on a different grid
+  than inside a batch of 10,000. 12.8 pictures (10 to 14) change answer between the two. The lab
+  scores one picture at a time.
+
 ## Quick start
 
 ```bash
 uv sync
 uv run pytest -q          # includes the JavaScript tests when Node is installed
 uv run q8 report 1        # trains 5 networks if not cached (about 11 s each), rebuilds docs/
+uv run q8 report 2        # the NumPy rebuild against PyTorch, about 2 minutes
 ```
 
 ```python
@@ -100,7 +147,8 @@ quant.state_bytes(net), quant.state_bytes(q)
 | `q8/data.py` | Fashion-MNIST from the official files, pinned by SHA-256; train/validation/test split |
 | `q8/models.py` | The network: 784 → 1024 → 1024 → 10, ReLU |
 | `q8/train.py` | Adam on CPU, the fixed epoch rule, weights cached per settings and seed in `runs/` |
-| `q8/quant.py` | The 8-bit copy with `quantize_dynamic`, file sizes, predictions and agreement |
+| `q8/quant.py` | The 8-bit copy with `quantize_dynamic` (one scale per layer or per row), file sizes, predictions and agreement |
+| `q8/numpy_int8.py` | The same 8-bit arithmetic by hand in NumPy, equal to PyTorch bit for bit |
 | `q8/report.py`, `q8/cli.py` | `q8 report <topic>`: charts and the numbers behind them in `docs/` |
 | `site/mlp.js` | The float network in JavaScript for the live lab, tested against NumPy through Node |
 

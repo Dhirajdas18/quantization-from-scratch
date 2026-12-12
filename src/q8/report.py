@@ -8,6 +8,7 @@ import torch
 from torch import nn
 
 from q8 import data, quant, train
+from q8 import numpy_int8 as ni
 
 # The post's claims, kept only to print beside ours in the README.
 POST = {"size_mb": [7.46, 1.87], "ms_per_1000": [34.6, 11.1], "acc": [87.87, 87.89],
@@ -57,3 +58,64 @@ def topic1(out: Path = Path("docs"), seeds=range(5), charts: bool = True) -> dic
         from q8 import plots
         plots.topic1(out, t1)
     return t1
+
+
+def _rel_err(W: np.ndarray, per_channel: bool) -> tuple[float, float]:
+    """(||W - s q|| / ||W||, share of weights rounded to 0) for one layer."""
+    q, sc = ni.quantize_weights(W, per_channel)
+    back = q.astype(np.float64) * (sc[:, None] if per_channel else sc[0])
+    return float(np.linalg.norm(W - back) / np.linalg.norm(W)), float((q == 0).mean())
+
+
+def _single(layers, X: np.ndarray) -> np.ndarray:
+    """int8 logits with every picture on its own (batch 1), as the lab runs it."""
+    return np.concatenate([ni.forward(layers, X[i:i + 1]) for i in range(len(X))])
+
+
+def topic2(out: Path = Path("docs"), seeds=range(5), charts: bool = True) -> dict:
+    """int8 by hand: equal to PyTorch? Per layer vs per row; which rounding changes answers;
+    how much the batch matters."""
+    X, y = data.splits()["test"]
+    top = lambda z: z.argmax(1)  # noqa: E731
+    rows = []
+    for seed in seeds:
+        net, _ = train.get(seed)
+        f = quant.predict(net, X)
+        fl = ni.float_layers(net)
+        row = {"seed": seed}
+        for scheme, pc, make in (("tensor", False, quant.quantize),
+                                 ("channel", True, quant.quantize_per_channel)):
+            layers = ni.from_float(net, pc)
+            z = ni.forward(layers, X)
+            z1 = _single(layers, X)
+            errs = [_rel_err(W, pc) for W, _ in fl]
+            row[scheme] = {
+                "bit_equal": bool(np.array_equal(z, quant.predict(make(net), X))),
+                "acc": float((top(z) == y).mean()), "agree": float((top(z) == top(f)).mean()),
+                "agree_b1": float((top(z1) == top(f)).mean()),
+                "weight_rel_err": [e for e, _ in errs], "zero_share": [zs for _, zs in errs],
+            }
+            if scheme == "tensor":
+                row["batch_vs_single"] = float((top(z) == top(z1)).mean())
+        row["agree_weights_only"] = float(
+            (top(ni.fake_forward(fl, X, weights=True, inputs=False)) == top(f)).mean())
+        row["agree_inputs_only"] = float(
+            (top(ni.fake_forward(fl, X, weights=False, inputs=True)) == top(f)).mean())
+        rows.append(row)
+    summary = {k: _agg([r[k] for r in rows]) for k in
+               ("batch_vs_single", "agree_weights_only", "agree_inputs_only")}
+    for scheme in ("tensor", "channel"):
+        summary[scheme] = {k: _agg([r[scheme][k] for r in rows])
+                           for k in ("acc", "agree", "agree_b1")}
+        summary[scheme]["weight_rel_err"] = [_agg([r[scheme]["weight_rel_err"][i] for r in rows])
+                                             for i in range(3)]
+        summary[scheme]["zero_share"] = [_agg([r[scheme]["zero_share"][i] for r in rows])
+                                         for i in range(3)]
+    t2 = {"per_seed": rows, "summary": summary, "batch": len(X),
+          "env": {"torch": torch.__version__, "engine": quant.ENGINE}}
+    (out / "data").mkdir(parents=True, exist_ok=True)
+    (out / "data" / "t2.json").write_text(json.dumps(t2, indent=1))
+    if charts:
+        from q8 import plots
+        plots.topic2(out, t2)
+    return t2

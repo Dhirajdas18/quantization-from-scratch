@@ -75,11 +75,12 @@ def test_zero_row_per_channel():
 
 
 @pytest.mark.parametrize("scheme", SCHEMES)
-def test_trained_seed0_bit_equal(scheme):
-    if not (train.RUNS / f"mlp-s0-{train.run_key(train.SETTINGS['epochs'])}.pt").exists():
-        pytest.skip("seed 0 not cached here")
+@pytest.mark.parametrize("seed", range(5))
+def test_trained_bit_equal(scheme, seed):
+    if not (train.RUNS / f"mlp-s{seed}-{train.run_key(train.SETTINGS['epochs'])}.pt").exists():
+        pytest.skip(f"seed {seed} not cached here")
     per_channel, make = SCHEMES[scheme]
-    net, _ = train.get(0)
+    net, _ = train.get(seed)
     X, _ = data.splits()["test"]
     assert np.array_equal(ni.forward(ni.from_float(net, per_channel), X),
                           quant.predict(make(net), X))
@@ -100,3 +101,15 @@ def test_reduce_range_matches_fbgemm():
         quant.ENGINE = old
     assert np.allclose(ni.forward(ni.from_float(net, False), X, reduce_range=True), want,
                        atol=1e-5)
+
+
+def test_fake_forward_extremes():
+    torch.manual_seed(4)
+    net = models.mlp(32)
+    X = np.random.default_rng(1).random((50, 784), dtype=np.float32)
+    f = ni.float_layers(net)
+    assert np.allclose(ni.fake_forward(f, X, weights=False, inputs=False),
+                       quant.predict(net, X), atol=1e-5)
+    for pc in (False, True):
+        assert np.allclose(ni.fake_forward(f, X, weights=True, inputs=True, per_channel=pc),
+                           ni.forward(ni.from_float(net, pc), X), atol=1e-4)

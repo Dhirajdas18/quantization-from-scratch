@@ -98,3 +98,30 @@ def topic1(out: Path, t1: dict) -> None:
     fig.savefig(out / "t1_pairs.png", dpi=110)
     plt.close(fig)
     disagreements(out, t1["per_seed"][0]["seed"])
+
+
+def topic2(out: Path, t2: dict) -> None:
+    """Changed answers out of 10,000 per seed, for each rounding switched on alone and together."""
+    rows = t2["per_seed"]
+    n = t2["batch"]
+    cases = [("weights only", lambda r: r["agree_weights_only"]),
+             ("inputs only", lambda r: r["agree_inputs_only"]),
+             ("both, one scale per layer", lambda r: r["tensor"]["agree"]),
+             ("both, one scale per row", lambda r: r["channel"]["agree"])]
+    style()
+    fig, ax = plt.subplots(figsize=(8, 3.8))
+    for k, (_, get) in enumerate(cases):
+        vals = [round((1 - get(r)) * n) for r in rows]
+        ys = [k + 0.08 * (j - 2) for j in range(len(vals))]  # equal values stay visible
+        ax.scatter(vals, ys, s=60, color=SERIES[0], edgecolor=SURFACE, lw=2,
+                   zorder=2)
+        ax.plot([np.mean(vals)] * 2, [k - 0.3, k + 0.3], color=TEXT, lw=2, zorder=3)
+    ax.set_yticks(range(len(cases)), [c for c, _ in cases])
+    ax.invert_yaxis()
+    ax.set_xlim(left=0)
+    ax.set_xlabel(f"test pictures (of {n:,}) whose answer differs from the float network")
+    ax.grid(axis="y", visible=False)
+    ax.set_title("Which rounding changes answers (5 seeds, bar = mean)")
+    fig.tight_layout()
+    fig.savefig(out / "t2_split.png", dpi=110)
+    plt.close(fig)

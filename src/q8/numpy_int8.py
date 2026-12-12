@@ -4,7 +4,7 @@ Weights: symmetric int8, scale s = max|w| / 127.5 per layer (or per output row),
 Inputs: re-measured for every batch: the range [min(0, h.min()), max(0, h.max())] is spread over
 0..255 (uint8) with a zero point so that 0.0 is exact. Then the integers are multiplied and summed
 exactly (int32), and the sum is scaled back to float: out = acc * (s_x * s_w) + b.
-Rounding is half to even, as PyTorch does; every float step is float32.
+Rounding is half to even of x * (1/s), as PyTorch does; every float step is float32.
 """
 
 import numpy as np
@@ -35,7 +35,8 @@ def input_qparams(h: np.ndarray, reduce_range: bool = False) -> tuple[float, int
 
 def quantize_input(h: np.ndarray, s: float, zp: int, reduce_range: bool = False) -> np.ndarray:
     qmax = 127 if reduce_range else 255
-    return np.clip(np.round(h / np.float32(s)) + zp, 0, qmax).astype(np.int32)
+    inv = np.float32(1) / np.float32(s)  # multiply by 1/s in float32, as torch does
+    return np.clip(np.round(h * inv) + zp, 0, qmax).astype(np.int32)
 
 
 def linear(h: np.ndarray, qw: np.ndarray, sw: np.ndarray, b: np.ndarray,
@@ -61,6 +62,30 @@ def forward(layers: list[tuple], X: np.ndarray, reduce_range: bool = False) -> n
     h = np.asarray(X, np.float32)
     for i, (qw, sw, b) in enumerate(layers):
         h = linear(h, qw, sw, b, reduce_range)
+        if i < len(layers) - 1:
+            h = np.maximum(h, 0)
+    return h
+
+
+def float_layers(net: nn.Module) -> list[tuple[np.ndarray, np.ndarray]]:
+    return [(m.weight.detach().numpy(), m.bias.detach().numpy()) for m in net.modules()
+            if isinstance(m, nn.Linear)]
+
+
+def fake_forward(layers: list[tuple], X: np.ndarray, weights: bool, inputs: bool,
+                 per_channel: bool = False) -> np.ndarray:
+    """Float maths with either rounding switched on or off, to see what each one costs:
+    weights -> s * q in place of W; inputs -> each layer's input snapped to its 8-bit grid."""
+    h = np.asarray(X, np.float32)
+    for i, (W, b) in enumerate(layers):
+        if weights:
+            q, s = quantize_weights(W, per_channel)
+            W = q.astype(np.float32) * (s.astype(np.float32)[:, None] if per_channel
+                                        else np.float32(s[0]))
+        if inputs:
+            sx, zp = input_qparams(h)
+            h = (quantize_input(h, sx, zp) - zp).astype(np.float32) * np.float32(sx)
+        h = h @ W.T + b
         if i < len(layers) - 1:
             h = np.maximum(h, 0)
     return h
