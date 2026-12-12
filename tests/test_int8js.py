@@ -88,3 +88,21 @@ import {{ roundHalfEven }} from {INT8_JS};
 console.log(JSON.stringify([2.5, 3.5, -2.5, -3.5, 0.5, -0.5, 1.4999, -127.5].map(roundHalfEven)));
 """)
     assert json.loads(out) == [2, 4, -2, -4, 0, 0, 1, -128]
+
+
+def test_grid_flags_match_lab_arithmetic():
+    """The dots mark pictures where float and 8-bit differ as the lab computes them: one picture
+    at a time, per weight-scale scheme."""
+    grid = json.loads((SITE / "data" / "grid.json").read_text())
+    Ws, bs = _shipped_layers()
+    X = _grid_pixels().astype(np.float32) / np.float32(255)
+    h = X
+    for i, (W, b) in enumerate(zip(Ws, bs, strict=True)):
+        h = h @ W.T + b
+        h = np.maximum(h, 0) if i < 2 else h
+    f = h.argmax(1)
+    for scheme, pc in (("tensor", False), ("channel", True)):
+        layers = [(*ni.quantize_weights(W, pc), b) for W, b in zip(Ws, bs, strict=True)]
+        q = np.array([ni.forward(layers, X[i:i + 1])[0].argmax() for i in range(len(X))])
+        assert [it["disagree"][scheme] for it in grid["items"]] == (q != f).tolist()
+        assert sum(it["disagree"][scheme] for it in grid["items"]) >= 2

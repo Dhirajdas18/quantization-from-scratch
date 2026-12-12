@@ -68,14 +68,23 @@ function pick(k) {
     + `8-bit copy, one scale per ${scheme() === "channel" ? "row" : "layer"}: ${name(q[0].c)}, ${(100 * q[0].p).toFixed(1)}%, ${right(q[0].c)}. ${same ? "They agree." : "They disagree."}`;
 }
 
+// Dot and label follow the chosen weight scale: where float and 8-bit differ, one picture at a time.
+function markGrid() {
+  document.querySelectorAll(".photos button").forEach((b) => {
+    const it = grid.items[b.dataset.k];
+    const differ = it.disagree[scheme()];
+    b.classList.toggle("never", differ);
+    b.setAttribute("aria-label", `Test picture ${it.index}, ${grid.classes[it.label]}${differ ? ", the two networks disagree" : ""}`);
+  });
+}
+
 function buildGrid() {
   const box = $("photos");
   box.replaceChildren(...grid.items.map((it, k) => {
     const b = document.createElement("button");
     b.type = "button";
     b.setAttribute("aria-pressed", "false");
-    b.setAttribute("aria-label", `Test picture ${it.index}, ${grid.classes[it.label]}${it.disagree ? ", the copies disagree" : ""}`);
-    if (it.disagree) b.classList.add("never");
+    b.dataset.k = k;
     const c = document.createElement("canvas");
     c.width = c.height = 28;
     draw(c, pixels(it.b64));
@@ -99,6 +108,7 @@ async function load() {
     $("size-f32").textContent = mb(grid.sizes.f32);
     $("size-int8").textContent = mb(grid.sizes.int8);
     buildGrid();
+    markGrid();
     pick(current ?? 0);
   } catch (e) {
     $("readout").textContent = `Could not load the network (${e.message}). Check your connection and try again.`;
@@ -108,6 +118,8 @@ async function load() {
 
 $("retry").addEventListener("click", load);
 document.querySelectorAll('input[name="scheme"]').forEach((r) => r.addEventListener("change", () => {
-  if (layers && current !== null) pick(current);
+  if (!layers) return;
+  markGrid();
+  if (current !== null) pick(current);
 }));
 load();
