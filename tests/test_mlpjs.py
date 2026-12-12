@@ -107,3 +107,25 @@ def test_shipped_weights_are_seed0():
         pytest.skip("seed 0 not cached here (float32 training differs across CPUs)")
     blob, _ = site_data.weights_bin(train.get(0)[0])
     assert blob == (SITE / "weights" / "mlp-s0.bin").read_bytes()
+
+
+@needs_node
+def test_time_per_call_uses_one_block():
+    # a 0.3 ms busy-wait timed as one block: close to 0.3 even where the clock is coarse
+    res = _node(f"""
+import {{ timePerCall }} from {json.dumps(MLP_JS.as_uri())};
+let calls = 0;
+const busy = () => {{ calls++; const t = performance.now(); while (performance.now() - t < 0.3); }};
+const ms = timePerCall(busy, 20);
+console.log(JSON.stringify([ms, calls]));
+""")
+    ms, calls = json.loads(res.stdout)
+    assert 0.25 < ms < 0.5 and calls >= 40
+
+
+def test_lab_times_after_paint():
+    lab = (SITE / "lab.js").read_text()
+    body = lab[lab.index("function pick("):lab.index("function buildGrid(")]
+    assert "requestAnimationFrame" in body
+    before = body.split("requestAnimationFrame")[0]
+    assert "timePerCall(" not in before and "timeIt(" not in before

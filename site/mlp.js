@@ -40,3 +40,13 @@ export function softmax(logits) {
   const s = e.reduce((a, b) => a + b, 0);
   return e.map((v) => v / s);
 }
+
+// Average ms per call of fn, timed as one block of calls lasting at least minMs: browsers may
+// coarsen performance.now() to 0.1-1 ms, too coarse to time a single call.
+export function timePerCall(fn, minMs = 30) {
+  let n = 0;
+  const t = performance.now();
+  let dt = 0;
+  do { fn(); n++; dt = performance.now() - t; } while (dt < minMs);
+  return dt / n;
+}

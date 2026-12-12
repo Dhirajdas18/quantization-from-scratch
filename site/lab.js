@@ -1,5 +1,5 @@
 import { forwardInt8, pixelsToInput, quantizeLayers } from "./int8.js";
-import { forward, loadWeights, softmax } from "./mlp.js";
+import { forward, loadWeights, softmax, timePerCall } from "./mlp.js";
 
 const $ = (id) => document.getElementById(id);
 let layers = null, grid = null, current = null;
@@ -45,17 +45,6 @@ function top3(probs) {
   return probs.map((p, c) => ({ c, p })).sort((a, b) => b.p - a.p).slice(0, 3);
 }
 
-// Median time of 15 runs of fn, in ms: how long this picture takes in this browser.
-function timeIt(fn) {
-  const ts = [];
-  for (let i = 0; i < 15; i++) {
-    const t = performance.now();
-    fn();
-    ts.push(performance.now() - t);
-  }
-  return ts.sort((a, b) => a - b)[7];
-}
-
 function pick(k) {
   current = k;
   const it = grid.items[k];
@@ -66,8 +55,14 @@ function pick(k) {
   qlayers[scheme()] ??= quantizeLayers(layers, scheme() === "channel");
   const f = top3(softmax(forward(layers, x)));
   const q = top3(softmax(forwardInt8(qlayers[scheme()], x)));
-  const tf = timeIt(() => forward(layers, x)), tq = timeIt(() => forwardInt8(qlayers[scheme()], x));
-  $("timing").textContent = `In your browser this picture took ${tf.toFixed(1)} ms (float) and ${tq.toFixed(1)} ms (8-bit), in plain JavaScript: no 8-bit hardware path, so this says nothing about PyTorch's speed.`;
+  $("timing").textContent = "";
+  const ql = qlayers[scheme()];
+  // time only after the answer is on screen, and drop the result if another picture was picked
+  requestAnimationFrame(() => setTimeout(() => {
+    if (current !== k || qlayers[scheme()] !== ql) return;
+    const tf = timePerCall(() => forward(layers, x)), tq = timePerCall(() => forwardInt8(ql, x));
+    $("timing").textContent = `In your browser one picture takes ${tf.toFixed(2)} ms (float) and ${tq.toFixed(2)} ms (8-bit), in plain JavaScript: no 8-bit hardware path, so this says nothing about PyTorch's speed.`;
+  }, 0));
   fillTop($("top-f32"), f);
   fillTop($("top-int8"), q);
   const name = (c) => grid.classes[c];
