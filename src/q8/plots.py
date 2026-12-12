@@ -227,3 +227,33 @@ def topic4(out: Path, t4: dict) -> None:
     fig.tight_layout(rect=(0, 0, 1, 0.94))
     fig.savefig(out / "t4_widths.png", dpi=110)
     plt.close(fig)
+
+
+def topic5(out: Path, t5: dict) -> None:
+    """Test accuracy against raw bytes (log), one line per storage format across widths."""
+    kinds = [("f32", "float32", SERIES[0]),
+             ("int8", "int8 (PyTorch, weights and inputs)", SERIES[1]),
+             ("int4", "int4 (weights only, per row, clipped)", SERIES[2])]
+    widths = sorted(t5["curve"], key=int)
+    style()
+    fig, ax = plt.subplots(figsize=(8, 4.8))
+    for k, label, color in kinds:
+        pts = [t5["curve"][w][k] for w in widths]
+        xs = [p["bytes"] for p in pts]
+        m = [100 * p["acc"]["mean"] for p in pts]
+        err = [[100 * (p["acc"]["mean"] - p["acc"]["min"]) for p in pts],
+               [100 * (p["acc"]["max"] - p["acc"]["mean"]) for p in pts]]
+        ax.errorbar(xs, m, yerr=err, color=color, marker="o", ms=5, capsize=0, elinewidth=1.2,
+                    label=label, zorder=2)
+    for w in widths:
+        p = t5["curve"][w]["f32"]
+        ax.annotate(f"{w} wide", (p["bytes"], 100 * p["acc"]["mean"]), textcoords="offset points",
+                    xytext=(0, -14), ha="center", fontsize=8, color=TEXT_2)
+    ax.set_xscale("log")
+    ax.set_xlabel("raw size: packed weights + float32 biases and scales (bytes, log scale)")
+    ax.set_ylabel("test accuracy (%), 5 seeds, bar = min to max")
+    ax.legend(loc="lower right", fontsize=9)
+    ax.set_title("Accuracy against size: higher and further left is better")
+    fig.tight_layout()
+    fig.savefig(out / "t5_curve.png", dpi=110)
+    plt.close(fig)

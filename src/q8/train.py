@@ -15,7 +15,8 @@ SETTINGS = {"epochs": 8, "batch": 128, "lr": 1e-3, "split": data.SPLIT,
             "loss": "cross-entropy mean", "net": "784-1024-1024-10 relu"}
 # Same rule per width (seed 0, 30 epochs, validation loss), fixed before any test number; 32 was
 # still improving at the 30-epoch cap.
-EPOCHS_BY_WIDTH = {32: 30, 128: 15, 512: 9, 1024: SETTINGS["epochs"]}
+# 393 = topic 5 rival: the widest float net no bigger on disk than the int8 1024 net.
+EPOCHS_BY_WIDTH = {32: 30, 128: 15, 393: 13, 512: 9, 1024: SETTINGS["epochs"]}
 RUNS = Path(os.environ.get("Q8_RUNS", "runs"))
 THREADS = 4
 

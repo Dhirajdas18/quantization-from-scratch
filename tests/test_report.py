@@ -134,3 +134,44 @@ def test_topic4_charts(tmp_path, monkeypatch):
     _fake_world(monkeypatch)
     report.topic4(tmp_path, seeds=range(2), widths=(32, 1024), charts=True)
     assert (tmp_path / "t4_bits.png").exists() and (tmp_path / "t4_widths.png").exists()
+
+
+def test_rival_width_rule():
+    from q8 import quant
+    h = report.rival_width(1_874_431)
+    assert h == 393
+    assert quant.state_bytes(models.mlp(h)) <= 1_874_431 < quant.state_bytes(models.mlp(h + 1))
+
+
+def test_raw_bytes_int4_per_row():
+    w, b = report.wb_counts(393)
+    assert (w, b) == (784 * 393 + 393 * 393 + 393 * 10, 393 + 393 + 10)
+    assert report.curve_bytes(393, "int4") == w // 2 + 4 * b + 4 * (393 + 393 + 10)
+    assert report.curve_bytes(393, "int8") == w + 4 * b + 4 * 3
+    assert report.curve_bytes(393, "f32") == 4 * (w + b)
+
+
+def test_report_topic5_shape(tmp_path, monkeypatch):
+    _fake_world(monkeypatch)
+    monkeypatch.setattr(report, "rival_width", lambda limit: 128)
+    (tmp_path / "data").mkdir()
+    (tmp_path / "data" / "t4.json").write_text(json.dumps(
+        {"clip": {"4": {"channel": {"pct": 99.5}}}}))
+    t5 = report.topic5(tmp_path, seeds=range(2), widths=(32, 128, 1024), charts=False)
+    assert json.loads((tmp_path / "data" / "t5.json").read_text()) == json.loads(json.dumps(t5))
+    assert t5["rival"]["width"] == 128 and t5["int4_pct"] == 99.5
+    assert set(t5["rival"]["summary"]) >= {"int8_big", "int8_big_row", "float_rival"}
+    assert t5["rival"]["winner"] in ("int8_big", "float_rival", "tie")
+    pt = t5["curve"]["32"]["int4"]
+    assert set(pt) == {"bytes", "acc"} and pt["bytes"] == report.curve_bytes(32, "int4")
+    assert set(pt["acc"]) == {"mean", "min", "max"}
+
+
+def test_topic5_chart(tmp_path, monkeypatch):
+    _fake_world(monkeypatch)
+    monkeypatch.setattr(report, "rival_width", lambda limit: 128)
+    (tmp_path / "data").mkdir()
+    (tmp_path / "data" / "t4.json").write_text(
+        json.dumps({"clip": {"4": {"channel": {"pct": 99.5}}}}))
+    report.topic5(tmp_path, seeds=range(2), widths=(32, 128, 1024), charts=True)
+    assert (tmp_path / "t5_curve.png").exists()

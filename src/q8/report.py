@@ -211,3 +211,75 @@ def topic4(out: Path = Path("docs"), seeds=range(5), widths=WIDTHS, charts: bool
         from q8 import plots
         plots.topic4(out, t4)
     return t4
+
+
+def rival_width(limit: int) -> int:
+    """Largest H whose float32 784-H-H-10 torch.save size is at most limit bytes."""
+    from q8 import models
+    h = 1024
+    while quant.state_bytes(models.mlp(h)) > limit:
+        h -= 1
+    return h
+
+
+def wb_counts(width: int) -> tuple[int, int]:
+    """(weights, biases) of 784-width-width-10."""
+    return 784 * width + width * width + width * 10, 2 * width + 10
+
+
+def curve_bytes(width: int, kind: str) -> int:
+    """Raw bytes: f32; int8 = one scale per layer (3); int4 = one scale per row."""
+    w, b = wb_counts(width)
+    if kind == "f32":
+        return quant.raw_bytes(w, b, 32, 0)
+    if kind == "int8":
+        return quant.raw_bytes(w, b, 8, 3)
+    return quant.raw_bytes(w, b, 4, b)  # one scale per output row = one per bias
+
+
+def topic5(out: Path = Path("docs"), seeds=range(5), widths=(32, 128, 393, 512, 1024),
+           charts: bool = True) -> dict:
+    """int8 big network against the float network of the same torch.save size, and accuracy
+    against raw size for every width at float32 / int8 (PyTorch) / int4 (weights only, per row,
+    clipped)."""
+    X, y = data.splits()["test"]
+    pct = json.loads((out / "data" / "t4.json").read_text())["clip"]["4"]["channel"]["pct"]
+    acc = lambda z: float((z.argmax(1) == y).mean())  # noqa: E731
+    big_bytes = quant.state_bytes(quant.quantize(train.get(0, width=1024)[0]))
+    H = rival_width(big_bytes)
+    per = {w: [] for w in widths}
+    for w in widths:
+        for seed in seeds:
+            net, _ = train.get(seed, width=w)
+            row = {"seed": seed, "f32": acc(quant.predict(net, X)),
+                   "int8": acc(quant.predict(quant.quantize(net), X)),
+                   "int4": acc(fb.forward(fb.fake_layers(fb.float_layers(net), 4, True, pct), X))}
+            if w == 1024:
+                row["int8_row"] = acc(quant.predict(quant.quantize_per_channel(net), X))
+            per[w].append(row)
+    if H not in per:
+        per[H] = [{"seed": s, "f32": acc(quant.predict(train.get(s, width=H)[0], X))}
+                  for s in seeds]
+    big, riv = per[1024], per[H]
+    duel = {"int8_big": _agg([r["int8"] for r in big]),
+            "int8_big_row": _agg([r["int8_row"] for r in big]),
+            "float_rival": _agg([r["f32"] for r in riv])}
+    diff = duel["int8_big"]["mean"] - duel["float_rival"]["mean"]
+    wins = sum(a["int8"] > b["f32"] for a, b in zip(big, riv, strict=True))
+    # a winner only when every seed of one beats every seed of the other; else the ranges overlap
+    int8_clear = min(r["int8"] for r in big) > max(r["f32"] for r in riv)
+    float_clear = max(r["int8"] for r in big) < min(r["f32"] for r in riv)
+    t5 = {"int4_pct": pct, "rival": {
+        "width": H, "bytes_int8_big": big_bytes,
+        "bytes_float_rival": quant.state_bytes(train.get(0, width=H)[0]),
+        "summary": duel, "diff_pts": 100 * diff, "int8_wins_of": [int(wins), len(big)],
+        "winner": "int8_big" if int8_clear else "float_rival" if float_clear else "tie"},
+        "curve": {str(w): {k: {"bytes": curve_bytes(w, k), "acc": _agg([r[k] for r in per[w]])}
+                           for k in ("f32", "int8", "int4")} for w in widths},
+        "per_seed": {str(w): v for w, v in per.items()},
+        "epochs_by_width": {str(k): v for k, v in train.EPOCHS_BY_WIDTH.items()}}
+    (out / "data" / "t5.json").write_text(json.dumps(t5, indent=1))
+    if charts:
+        from q8 import plots
+        plots.topic5(out, t5)
+    return t5
