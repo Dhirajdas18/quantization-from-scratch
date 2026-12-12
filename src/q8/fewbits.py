@@ -11,7 +11,7 @@ half to even of w * float32(1/s).
 import numpy as np
 from torch import nn
 
-EPS = np.float32(2.0 ** -23)  # floor on a scale, so an all-zero row gives q = 0, not a division error
+EPS = np.float32(2.0 ** -23)  # floor on a scale: an all-zero row gives q = 0, not 0 / 0
 
 
 def qmax(bits: int) -> int:
