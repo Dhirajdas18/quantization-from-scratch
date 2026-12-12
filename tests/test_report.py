@@ -79,3 +79,58 @@ def test_report_topic3_merges(tmp_path):
     assert t3["speedup"]["mac"]["torch_ao_int8[x]"]["1000"] == 2.0 / 30.0
     assert t3["speedup"]["linux"]["torch_ao_int8[x]"]["1"] == 4.0
     assert json.loads((tmp_path / "data" / "t3.json").read_text()) == t3
+
+
+def test_pick_pct_ties_to_less_clipping():
+    assert report.pick_pct({100.0: 0.8, 99.9: 0.85, 99.0: 0.85, 95.0: 0.7}) == 99.9
+    assert report.pick_pct({100.0: 0.8, 99.0: 0.8}) == 100.0
+
+
+def _fake_world(monkeypatch, test_seed=0):
+    rng = np.random.default_rng(0)
+
+    def fake(n, r=rng):
+        return r.random((n, 784), dtype=np.float32), r.integers(0, 10, n)
+
+    tr, va = fake(100), fake(60)
+    te = fake(80, np.random.default_rng(test_seed))
+    monkeypatch.setattr(data, "splits", lambda: {"train": tr, "val": va, "test": te})
+
+    def get(seed, epochs=None, width=1024):
+        torch.manual_seed(seed + width)
+        return models.mlp(32).eval(), {"val": [1.0]}
+
+    monkeypatch.setattr(train, "get", get)
+
+
+def test_report_topic4_shape(tmp_path, monkeypatch):
+    _fake_world(monkeypatch)
+    t4 = report.topic4(tmp_path, seeds=range(2), widths=(32, 1024), charts=False)
+    saved = json.loads((tmp_path / "data" / "t4.json").read_text())
+    assert saved == json.loads(json.dumps(t4))
+    assert set(t4["clip"]) == {"8", "6", "4", "3", "2"}
+    assert set(t4["clip"]["4"]["channel"]) == {"pct", "val_acc"}
+    row = t4["widths"]["32"]["per_seed"][1]
+    assert row["seed"] == 1 and 0 <= row["acc_f32"] <= 1
+    cell = row["bits"]["8"]["tensor"]["max"]
+    assert set(cell) == {"acc", "change_pts", "agree"}
+    assert cell["change_pts"] == (cell["acc"] - row["acc_f32"]) * 100
+    s = t4["widths"]["32"]["summary"]
+    assert s["bits"]["8"]["tensor"]["max"]["agree"]["mean"] > \
+        s["bits"]["2"]["tensor"]["max"]["agree"]["mean"]
+    assert len(t4["outliers"]) == 3 and t4["outliers"][0]["max_over_p999"] >= 1
+    assert set(t4["zero_share"]["2"]) == {"tensor", "channel"}
+
+
+def test_clip_choice_uses_val_only(tmp_path, monkeypatch):
+    _fake_world(monkeypatch, test_seed=0)
+    a = report.topic4(tmp_path, seeds=range(1), widths=(32,), charts=False)["clip"]
+    _fake_world(monkeypatch, test_seed=99)
+    b = report.topic4(tmp_path, seeds=range(1), widths=(32,), charts=False)["clip"]
+    assert a == b
+
+
+def test_topic4_charts(tmp_path, monkeypatch):
+    _fake_world(monkeypatch)
+    report.topic4(tmp_path, seeds=range(2), widths=(32, 1024), charts=True)
+    assert (tmp_path / "t4_bits.png").exists() and (tmp_path / "t4_widths.png").exists()

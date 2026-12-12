@@ -8,6 +8,7 @@ import torch
 from torch import nn
 
 from q8 import data, quant, train
+from q8 import fewbits as fb
 from q8 import numpy_int8 as ni
 
 # The post's claims, kept only to print beside ours in the README.
@@ -137,3 +138,76 @@ def topic3(out: Path = Path("docs"), charts: bool = True) -> dict:
         from q8 import plots
         plots.topic3(out, t3)
     return t3
+
+
+BITS = (8, 6, 4, 3, 2)
+SCHEMES = (("tensor", False), ("channel", True))
+PCTS = (100.0, 99.99, 99.9, 99.5, 99.0, 98.0, 97.0, 95.0, 90.0)
+WIDTHS = (32, 128, 512, 1024)
+
+
+def pick_pct(val_acc: dict) -> float:
+    """Highest validation accuracy; on a tie the larger percentile (clip less)."""
+    return max(val_acc, key=lambda p: (val_acc[p], p))
+
+
+def choose_clip(layers, val_xy) -> dict:
+    """Clip percentile per (bits, scheme), from validation pictures only."""
+    Xv, yv = val_xy
+    out = {}
+    for bits in BITS:
+        out[str(bits)] = {}
+        for scheme, pc in SCHEMES:
+            acc = {p: float((fb.forward(fb.fake_layers(layers, bits, pc, p), Xv).argmax(1) == yv
+                             ).mean()) for p in PCTS}
+            out[str(bits)][scheme] = {"pct": pick_pct(acc), "val_acc": {str(p): a for p, a in
+                                                                        acc.items()}}
+    return out
+
+
+def topic4(out: Path = Path("docs"), seeds=range(5), widths=WIDTHS, charts: bool = True) -> dict:
+    """Weight-only rounding: accuracy and agreement against bits, scale scheme, width, clipping."""
+    s = data.splits()
+    X, y = s["test"]
+    ref = fb.float_layers(train.get(0, width=1024)[0])
+    clip = choose_clip(ref, s["val"])  # fixed here, before any test score below
+    res = {}
+    for w in widths:
+        rows = []
+        for seed in seeds:
+            layers = fb.float_layers(train.get(seed, width=w)[0])
+            f = fb.forward(layers, X).argmax(1)
+            acc_f = float((f == y).mean())
+            row = {"seed": seed, "acc_f32": acc_f, "bits": {}}
+            for bits in BITS:
+                row["bits"][str(bits)] = {}
+                for scheme, pc in SCHEMES:
+                    cells = {}
+                    for kind, p in (("max", 100.0), ("clip", clip[str(bits)][scheme]["pct"])):
+                        z = fb.forward(fb.fake_layers(layers, bits, pc, p), X).argmax(1)
+                        acc = float((z == y).mean())
+                        cells[kind] = {"acc": acc, "change_pts": (acc - acc_f) * 100,
+                                       "agree": float((z == f).mean())}
+                    row["bits"][str(bits)][scheme] = cells
+            rows.append(row)
+        summary = {"acc_f32": _agg([r["acc_f32"] for r in rows]), "bits": {
+            b: {sc: {k: {m: _agg([r["bits"][b][sc][k][m] for r in rows])
+                         for m in ("acc", "change_pts", "agree")}
+                     for k in ("max", "clip")} for sc, _ in SCHEMES}
+            for b in map(str, BITS)}}
+        res[str(w)] = {"per_seed": rows, "summary": summary}
+    a = [np.abs(W) for W, _ in ref]
+    outliers = [{"max": float(v.max()), "p999": float(np.percentile(v, 99.9)),
+                 "max_over_p999": float(v.max() / np.percentile(v, 99.9))} for v in a]
+    zero = {str(b): {sc: [float((fb.fake(W, b, pc)[1] == 0).mean()) for W, _ in ref]
+                     for sc, pc in SCHEMES} for b in BITS}
+    t4 = {"rule": "weight-only, symmetric narrow range, round half to even; activations float32",
+          "epochs_by_width": {str(k): v for k, v in train.EPOCHS_BY_WIDTH.items()},
+          "pcts": list(PCTS), "clip": clip, "widths": res, "outliers": outliers,
+          "zero_share": zero, "n_test": len(X), "n_val": len(s["val"][1])}
+    (out / "data").mkdir(parents=True, exist_ok=True)
+    (out / "data" / "t4.json").write_text(json.dumps(t4, indent=1))
+    if charts:
+        from q8 import plots
+        plots.topic4(out, t4)
+    return t4

@@ -166,3 +166,64 @@ def topic3(out: Path, t3: dict) -> None:
                bbox_to_anchor=(0.99, 0.99))
     fig.savefig(out / "t3_speed.png", dpi=110)
     plt.close(fig)
+
+
+SCHEME_NAMES = {"tensor": "one scale per layer", "channel": "one scale per row"}
+
+
+def _bits_axis(ax, bits: list[str]) -> None:
+    ax.set_xticks(range(len(bits)), [f"{b} bits" for b in bits])
+    ax.set_xlabel("bits per weight (weights only; the maths stays float)")
+
+
+def topic4(out: Path, t4: dict) -> None:
+    """t4_bits: the 1024 net, accuracy against bits for both scale schemes, with and without
+    clipping. t4_widths: change in accuracy against bits, one line per width, clipped scale (with
+    max |w| the outliers hide the width effect)."""
+    bits = list(t4["clip"])
+    s = t4["widths"]["1024"]["summary"]
+    style()
+    fig, ax = plt.subplots(figsize=(8, 4.6))
+    f = s["acc_f32"]["mean"] * 100
+    ax.axhline(f, color=MUTED, lw=1.2, ls=(0, (4, 3)), zorder=1)
+    ax.text(len(bits) - 1, f + 0.6, f"float32 {f:.1f}%", ha="right", va="bottom", color=TEXT_2,
+            fontsize=9)
+    for j, (sc, color) in enumerate((("tensor", SERIES[0]), ("channel", SERIES[1]))):
+        for kind, ls in (("max", "-"), ("clip", (0, (2, 2)))):
+            g = [s["bits"][b][sc][kind]["acc"] for b in bits]
+            xs = np.arange(len(bits)) + (j * 2 + (kind == "clip") - 1.5) * 0.06
+            m = [100 * v["mean"] for v in g]
+            err = [[100 * (v["mean"] - v["min"]) for v in g], [100 * (v["max"] - v["mean"])
+                                                                for v in g]]
+            label = SCHEME_NAMES[sc] + (", scale from max |w|" if kind == "max"
+                                        else ", clipped scale")
+            ax.errorbar(xs, m, yerr=err, color=color, ls=ls, marker="o", ms=5, capsize=0,
+                        elinewidth=1.2, label=label, zorder=2)
+    _bits_axis(ax, bits)
+    ax.set_ylabel("test accuracy (%), mean of 5 seeds, bar = min to max")
+    ax.set_ylim(0, 100)
+    ax.legend(loc="lower left", fontsize=9)
+    ax.set_title("Rounding the 1024-wide network's weights to fewer bits")
+    fig.tight_layout()
+    fig.savefig(out / "t4_bits.png", dpi=110)
+    plt.close(fig)
+
+    widths = list(t4["widths"])
+    fig, axes = plt.subplots(1, 2, figsize=(12, 4.4), sharey=True)
+    for ax, sc in zip(axes, ("tensor", "channel"), strict=True):
+        ax.axhline(0, color=MUTED, lw=1, zorder=1)
+        for k, w in enumerate(widths):
+            g = [t4["widths"][w]["summary"]["bits"][b][sc]["clip"]["change_pts"] for b in bits]
+            ax.plot(range(len(bits)), [v["mean"] for v in g], marker="o", ms=5,
+                    color=SERIES[k], label=f"784-{w}-{w}-10", zorder=2)
+            ax.fill_between(range(len(bits)), [v["min"] for v in g], [v["max"] for v in g],
+                            color=SERIES[k], alpha=0.12, lw=0, zorder=1)
+        _bits_axis(ax, bits)
+        ax.set_title(f"{SCHEME_NAMES[sc].capitalize()}, clipped scale", fontsize=11)
+    axes[0].set_ylabel("change in test accuracy (points), 5 seeds")
+    axes[0].legend(loc="lower left", fontsize=9, title="network", title_fontsize=9)
+    fig.suptitle("Which networks break first", x=0.01, ha="left", fontsize=13,
+                 fontweight="semibold", color=TEXT)
+    fig.tight_layout(rect=(0, 0, 1, 0.94))
+    fig.savefig(out / "t4_widths.png", dpi=110)
+    plt.close(fig)
