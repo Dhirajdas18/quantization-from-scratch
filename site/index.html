@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>8-bit network lab</title>
+  <meta name="description" content="Compare a clothing classifier with its 4x smaller 8-bit copy, picture by picture, in your browser.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&display=swap">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Crect x=%222%22 y=%222%22 width=%2212%22 height=%2212%22 fill=%22%232a78d6%22/%3E%3Crect x=%225%22 y=%225%22 width=%226%22 height=%226%22 fill=%22%23eb6834%22/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="lab.css">
+</head>
+<body>
+  <header>
+    <h1>8-bit network lab</h1>
+    <p>A network with 1.86 million weights learned 10 kinds of clothing from Fashion-MNIST. Stored as
+      32-bit floats it is <span id="size-f32">7.46 MB</span>. Rounded to 8-bit integers, one scale per
+      layer, it is <span id="size-int8">1.87 MB</span>. Pick a picture: the float network runs here
+      in your browser, next to the 8-bit copy’s answer from PyTorch. The last 4 pictures are ones
+      where the two copies disagree.</p>
+    <p class="source"><a href="https://github.com/Dhirajdas18/quantization-from-scratch">Code and findings on GitHub</a></p>
+  </header>
+
+  <main>
+    <div class="stage">
+      <div class="photos" id="photos" role="group" aria-label="24 test pictures"></div>
+      <aside class="panel" id="panel">
+        <figure class="one"><canvas id="big" width="28" height="28" role="img" aria-label="The chosen picture"></canvas></figure>
+        <dl class="facts">
+          <dt>Picture</dt><dd id="f-index">pick a picture</dd>
+          <dt>Really</dt><dd id="f-true">–</dd>
+        </dl>
+        <div class="pair">
+          <section>
+            <p class="top-title" id="t-f32">Float network, 32 bits per weight, running live</p>
+            <ol class="top" id="top-f32" aria-labelledby="t-f32"></ol>
+          </section>
+          <section>
+            <p class="top-title" id="t-int8">8-bit copy, from PyTorch (precomputed)</p>
+            <ol class="top int8" id="top-int8" aria-labelledby="t-int8"></ol>
+          </section>
+        </div>
+        <p class="verdict" id="verdict" aria-hidden="true"></p>
+        <p class="readout" id="readout" aria-live="polite">Loading the network…</p>
+        <button type="button" id="retry" hidden>Try loading again</button>
+      </aside>
+    </div>
+  </main>
+  <script type="module" src="lab.js"></script>
+</body>
+</html>

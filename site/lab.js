@@ -1,0 +1,105 @@
+import { forward, loadWeights, softmax } from "./mlp.js";
+
+const $ = (id) => document.getElementById(id);
+let layers = null, grid = null, current = null;
+
+const mb = (b) => `${(b / 1e6).toFixed(2)} MB`;
+
+function pixels(b64) {
+  const bin = atob(b64);
+  return Uint8Array.from(bin, (c) => c.charCodeAt(0));
+}
+
+function draw(canvas, px) {
+  const ctx = canvas.getContext("2d");
+  const img = ctx.createImageData(28, 28);
+  px.forEach((v, i) => {
+    const g = 255 - v; // dark clothing on white, as in the README pictures
+    img.data.set([g, g, g, 255], 4 * i);
+  });
+  ctx.putImageData(img, 0, 0);
+}
+
+function fillTop(ol, top) {
+  ol.replaceChildren(...top.map(({ c, p }) => {
+    const li = document.createElement("li");
+    const name = document.createElement("span");
+    name.textContent = grid.classes[c];
+    const bar = document.createElement("span");
+    bar.className = "bar";
+    const fill = document.createElement("span");
+    fill.style.transform = `scaleX(${p})`;
+    bar.append(fill);
+    const pct = document.createElement("span");
+    pct.className = "p";
+    pct.textContent = `${(100 * p).toFixed(1)}%`;
+    li.append(name, bar, pct);
+    return li;
+  }));
+}
+
+function top3(probs) {
+  return probs.map((p, c) => ({ c, p })).sort((a, b) => b.p - a.p).slice(0, 3);
+}
+
+function pick(k) {
+  current = k;
+  const it = grid.items[k];
+  document.querySelectorAll(".photos button").forEach((b, i) => b.setAttribute("aria-pressed", String(i === k)));
+  const px = pixels(it.b64);
+  draw($("big"), px);
+  const f = top3(softmax(forward(layers, Float32Array.from(px, (v) => v / 255))));
+  const q = it.int8_top3;
+  fillTop($("top-f32"), f);
+  fillTop($("top-int8"), q);
+  const name = (c) => grid.classes[c];
+  $("f-index").textContent = `test picture ${it.index}`;
+  $("f-true").textContent = name(it.label);
+  const same = f[0].c === q[0].c;
+  $("verdict").textContent = same ? `Both answer ${name(f[0].c)}.` : `They disagree: ${name(f[0].c)} against ${name(q[0].c)}.`;
+  $("verdict").className = `verdict ${same ? "same" : "differ"}`;
+  const right = (c) => (c === it.label ? "right" : "wrong");
+  $("readout").textContent = `Test picture ${it.index}, really ${name(it.label)}. Float network: ${name(f[0].c)}, ${(100 * f[0].p).toFixed(1)}%, ${right(f[0].c)}. `
+    + `8-bit copy: ${name(q[0].c)}, ${(100 * q[0].p).toFixed(1)}%, ${right(q[0].c)}. ${same ? "They agree." : "They disagree."}`;
+}
+
+function buildGrid() {
+  const box = $("photos");
+  box.replaceChildren(...grid.items.map((it, k) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.setAttribute("aria-pressed", "false");
+    b.setAttribute("aria-label", `Test picture ${it.index}, ${grid.classes[it.label]}${it.disagree ? ", the copies disagree" : ""}`);
+    if (it.disagree) b.classList.add("never");
+    const c = document.createElement("canvas");
+    c.width = c.height = 28;
+    draw(c, pixels(it.b64));
+    b.append(c);
+    b.addEventListener("click", () => pick(k));
+    return b;
+  }));
+}
+
+async function load() {
+  $("retry").hidden = true;
+  $("readout").textContent = "Loading the network…";
+  try {
+    const [g, meta, buf] = await Promise.all([
+      fetch("data/grid.json").then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); }),
+      fetch("weights/mlp-s0.json").then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); }),
+      fetch("weights/mlp-s0.bin").then((r) => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }),
+    ]);
+    grid = g;
+    layers = loadWeights(buf, meta);
+    $("size-f32").textContent = mb(grid.sizes.f32);
+    $("size-int8").textContent = mb(grid.sizes.int8);
+    buildGrid();
+    pick(current ?? 0);
+  } catch (e) {
+    $("readout").textContent = `Could not load the network (${e.message}). Check your connection and try again.`;
+    $("retry").hidden = false;
+  }
+}
+
+$("retry").addEventListener("click", load);
+load();
