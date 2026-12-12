@@ -119,3 +119,21 @@ def topic2(out: Path = Path("docs"), seeds=range(5), charts: bool = True) -> dic
         from q8 import plots
         plots.topic2(out, t2)
     return t2
+
+
+def topic3(out: Path = Path("docs"), charts: bool = True) -> dict:
+    """Merge the two machines' benchmark files: speed-up = float32 time / variant time."""
+    runs = {m: json.loads((out / "data" / f"t3_{m}.json").read_text()) for m in ("mac", "linux")}
+    speedup = {m: {k: {b: r["timing"]["torch_f32"][b]["median"] / t["median"]
+                       for b, t in v.items()} for k, v in r["timing"].items()}
+               for m, r in runs.items()}
+    t3 = {"machines": list(runs), "env": {m: r["env"] for m, r in runs.items()},
+          "timing": {m: r["timing"] for m, r in runs.items()},
+          "quality": {m: r["quality"] for m, r in runs.items()},
+          "skipped": {m: r["skipped"] for m, r in runs.items()},
+          "speedup": speedup, "post_ms": POST["ms_per_1000"]}
+    (out / "data" / "t3.json").write_text(json.dumps(t3, indent=1))
+    if charts:
+        from q8 import plots
+        plots.topic3(out, t3)
+    return t3

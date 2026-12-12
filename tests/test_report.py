@@ -61,3 +61,21 @@ def test_report_topic2_shape(tmp_path, monkeypatch):
     for k in ("agree_weights_only", "agree_inputs_only", "batch_vs_single"):
         assert 0 <= row[k] <= 1
     assert set(t2["summary"]["tensor"]["agree"]) == {"mean", "min", "max"}
+
+
+def test_report_topic3_merges(tmp_path):
+    def fake(system, f32, int8):
+        t = lambda ms: {"median": ms, "min": ms, "p90": ms}  # noqa: E731
+        return {"env": {"system": system, "cpu": "cpu"}, "skipped": {},
+                "timing": {"torch_f32": {"1": t(f32 * 10), "1000": t(f32)},
+                           "torch_ao_int8[x]": {"1": t(int8 * 10), "1000": t(int8)}},
+                "quality": {"torch_f32": {"acc": 0.9, "agree": 1.0},
+                            "torch_ao_int8[x]": {"acc": 0.89, "agree": 0.99}}}
+    (tmp_path / "data").mkdir()
+    (tmp_path / "data" / "t3_mac.json").write_text(json.dumps(fake("Darwin", 2.0, 30.0)))
+    (tmp_path / "data" / "t3_linux.json").write_text(json.dumps(fake("Linux", 20.0, 5.0)))
+    t3 = report.topic3(tmp_path, charts=False)
+    assert t3["machines"] == ["mac", "linux"]
+    assert t3["speedup"]["mac"]["torch_ao_int8[x]"]["1000"] == 2.0 / 30.0
+    assert t3["speedup"]["linux"]["torch_ao_int8[x]"]["1"] == 4.0
+    assert json.loads((tmp_path / "data" / "t3.json").read_text()) == t3

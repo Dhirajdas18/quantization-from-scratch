@@ -12,13 +12,14 @@ pick a clothing picture and see what the full-size network and its 8-bit copy ea
 **Result so far:** the 8-bit copy is 3.98 times smaller (7.46 MB to 1.87 MB) and gives the same
 answer as the full network on 99.76% of the 10,000 test pictures (99.69 to 99.83 over 5 seeds).
 Test accuracy moves by −0.02 points on average (−0.07 to +0.02). The 8-bit arithmetic, rebuilt by
-hand in NumPy, gives PyTorch's outputs bit for bit.
+hand in NumPy, gives PyTorch's outputs bit for bit. The 8-bit copy runs 2.7 times faster than
+float32 on an x86 server (Xeon), and 12 times slower on an Apple M6.
 
 ## Features
 
 - [x] The full network and its 8-bit copy: file size, test accuracy and agreement over 5 seeds, with PyTorch's `quantize_dynamic`
 - [x] 8-bit arithmetic by hand in NumPy, equal to PyTorch bit for bit: one scale per layer and one per output row
-- [ ] Speed, measured honestly: Apple Silicon and x86, PyTorch's two int8 paths and NumPy
+- [x] Speed, measured honestly: Apple Silicon and x86, every PyTorch int8 engine, torchao, and NumPy
 - [ ] Where it breaks: 6, 4, 3 and 2 bits, smaller networks, outlier weights
 - [ ] The fair test: the 8-bit network against a plain float network of the same file size
 
@@ -121,6 +122,50 @@ pictures, for all 5 seeds and both scale choices below.
   than inside a batch of 10,000. 12.8 pictures (10 to 14) change answer between the two. The lab
   scores one picture at a time.
 
+### Speed: 2.7 times faster on an x86 server, 12 times slower on this Mac
+
+The same seed-0 network, timed on one CPU thread: 5 warm-up calls, then the median of 50 calls
+(1,000 for single pictures), in two passes with the order reversed; the slower pass counts. Two
+machines: this Mac (Apple M6) and a GitHub Actions Linux runner (Intel Xeon 6975P-C, a shared cloud
+machine, so its numbers are noisier). Same PyTorch (2.15), same weights.
+
+![Time per 1,000 pictures for every path on both machines](docs/t3_speed.png)
+
+| ms per 1,000 pictures, batches of 1,000 | Apple M6 | Xeon 6975P-C |
+|---|---|---|
+| PyTorch float32 | **2.5** | 19.7 |
+| PyTorch int8 (`quantize_dynamic`), qnnpack | 30.5 (12× slower) | 89.6 (4.5× slower) |
+| PyTorch int8, x86 / fbgemm engine | not available | **7.3 (2.7× faster)** |
+| PyTorch int8, oneDNN engine | not available | **3.4 (5.9× faster)** |
+| torchao int8 (weights and inputs) | 22.0 (8.7× slower) | 10.5 (1.9× faster) |
+| torchao int8, weights only | 2.8 (1.1× slower) | 20.7 (1.05× slower) |
+| NumPy float32 | 3.1 | 21.2 |
+| NumPy int8, by hand | 507 | 843 |
+
+| ms per 1,000 pictures, one picture at a time | Apple M6 | Xeon 6975P-C |
+|---|---|---|
+| PyTorch float32 | **22.8** | 302 |
+| PyTorch int8, qnnpack | 271 | 434 |
+| PyTorch int8, x86 / fbgemm | not available | **86 (3.5× faster)** |
+
+- **The post's speed-up is real on x86.** It reports 34.6 to 11.1 ms (3.1×); the x86 and fbgemm
+  engines here give 19.7 to 7.3 ms (2.7×) on batches of 1,000 and 3.5× one picture at a time. Their
+  agreement with the float network, 99.71%, is the post's figure exactly; qnnpack's is 99.82%.
+  fbgemm rounds each layer's input to 7 bits by default (`reduce_range`), qnnpack ignores that
+  setting, so they round differently.
+- **On this Mac every 8-bit path is slower.** PyTorch's int8 takes 12 times as long as float32 and
+  torchao's 8.7 times. Only "weights only" comes close (2.8 against 2.5 ms): it stores int8 but turns
+  the weights back into floats for the multiplication. The Mac's float32 is also 7.8 times faster
+  than the Xeon's. Why the int8 kernels are so slow here, I haven't tested.
+- **The engine matters more than the number of bits.** On the same Xeon, PyTorch's int8 runs at 3.4,
+  7.3 or 89.6 ms depending on the engine: oneDNN, x86/fbgemm or qnnpack (built for phones).
+- **Integer maths in NumPy is slow.** NumPy sends float matrix products to an optimised library
+  (Accelerate on the Mac, OpenBLAS on Linux) but multiplies integers with its own plain loops, so the
+  hand-written int8 network is 160 times slower than NumPy float32 on the Mac. It is there to be
+  checked, not to be fast.
+- With all 12 threads instead of one, a single cold call of PyTorch int8 (qnnpack) on the Mac took
+  8.1 ms against 2.7 ms for float32: still slower.
+
 ## Quick start
 
 ```bash
@@ -128,6 +173,8 @@ uv sync
 uv run pytest -q          # includes the JavaScript tests when Node is installed
 uv run q8 report 1        # trains 5 networks if not cached (about 11 s each), rebuilds docs/
 uv run q8 report 2        # the NumPy rebuild against PyTorch, about 2 minutes
+uv run q8 bench --out docs/data/t3_mac.json   # time every path here, about 2 minutes
+uv run q8 report 3        # merge with docs/data/t3_linux.json (from the "Speed benchmark" workflow)
 ```
 
 ```python
@@ -149,6 +196,7 @@ quant.state_bytes(net), quant.state_bytes(q)
 | `q8/train.py` | Adam on CPU, the fixed epoch rule, weights cached per settings and seed in `runs/` |
 | `q8/quant.py` | The 8-bit copy with `quantize_dynamic` (one scale per layer or per row), file sizes, predictions and agreement |
 | `q8/numpy_int8.py` | The same 8-bit arithmetic by hand in NumPy, equal to PyTorch bit for bit |
+| `q8/bench.py` | Times float32 against every 8-bit path on one thread and records the machine |
 | `q8/report.py`, `q8/cli.py` | `q8 report <topic>`: charts and the numbers behind them in `docs/` |
 | `site/mlp.js`, `site/int8.js` | The float network and its 8-bit arithmetic in JavaScript for the live lab, tested against NumPy through Node (the 8-bit one bit for bit) |
 
@@ -157,7 +205,7 @@ quant.state_bytes(net), quant.state_bytes(q)
 - **No lucky seed.** Every number is over 5 seeds, with the range; the lab and charts show seed 0.
 - PyTorch 2.15 marks `torch.ao.quantization` as deprecated in favour of
   [torchao](https://github.com/pytorch/ao). The old call is used here because it is what the post
-  measured; torchao is compared in the speed section.
+  measured; torchao 0.18 is compared in the speed section.
 - On Apple Silicon the only int8 engine PyTorch ships is qnnpack, so `quant.py` selects it.
 - Idea from a Neuron post ("Shrink a model 4x and keep it smart"). Code and numbers here are our own.
 

@@ -45,6 +45,17 @@ function top3(probs) {
   return probs.map((p, c) => ({ c, p })).sort((a, b) => b.p - a.p).slice(0, 3);
 }
 
+// Median time of 15 runs of fn, in ms: how long this picture takes in this browser.
+function timeIt(fn) {
+  const ts = [];
+  for (let i = 0; i < 15; i++) {
+    const t = performance.now();
+    fn();
+    ts.push(performance.now() - t);
+  }
+  return ts.sort((a, b) => a - b)[7];
+}
+
 function pick(k) {
   current = k;
   const it = grid.items[k];
@@ -55,6 +66,8 @@ function pick(k) {
   qlayers[scheme()] ??= quantizeLayers(layers, scheme() === "channel");
   const f = top3(softmax(forward(layers, x)));
   const q = top3(softmax(forwardInt8(qlayers[scheme()], x)));
+  const tf = timeIt(() => forward(layers, x)), tq = timeIt(() => forwardInt8(qlayers[scheme()], x));
+  $("timing").textContent = `In your browser this picture took ${tf.toFixed(1)} ms (float) and ${tq.toFixed(1)} ms (8-bit), in plain JavaScript: no 8-bit hardware path, so this says nothing about PyTorch's speed.`;
   fillTop($("top-f32"), f);
   fillTop($("top-int8"), q);
   const name = (c) => grid.classes[c];

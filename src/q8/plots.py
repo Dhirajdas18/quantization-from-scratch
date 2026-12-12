@@ -125,3 +125,44 @@ def topic2(out: Path, t2: dict) -> None:
     fig.tight_layout()
     fig.savefig(out / "t2_split.png", dpi=110)
     plt.close(fig)
+
+
+NAMES = {"torch_f32": "PyTorch float32", "torch_ao_int8[qnnpack]": "PyTorch int8, qnnpack",
+         "torch_ao_int8[x86]": "PyTorch int8, x86", "torch_ao_int8[fbgemm]": "PyTorch int8, fbgemm",
+         "torch_ao_int8[onednn]": "PyTorch int8, oneDNN", "torchao_w8a8": "torchao int8",
+         "torchao_w8": "torchao int8 weights only", "numpy_f32": "NumPy float32",
+         "numpy_int8": "NumPy int8 (by hand)"}
+
+
+def topic3(out: Path, t3: dict) -> None:
+    """One panel per machine: ms per 1,000 pictures (log scale), one row per path, one dot per
+    batch size."""
+    order = [k for k in NAMES if any(k in t3["timing"][m] for m in t3["machines"])]
+    batches = [("1", "1 picture at a time"), ("64", "batches of 64"), ("1000", "batches of 1,000")]
+    style()
+    fig, axes = plt.subplots(1, 2, figsize=(12, 4.8), sharey=True, sharex=True)
+    titles = {"mac": f"This Mac ({t3['env']['mac']['cpu']})",
+              "linux": f"Linux runner ({t3['env']['linux']['cpu']})"}
+    for ax, m in zip(axes, t3["machines"], strict=True):
+        for row, k in enumerate(order):
+            if k not in t3["timing"][m]:
+                ax.text(0.02, row, "not available on this machine", va="center", fontsize=8,
+                        color=TEXT_2, transform=ax.get_yaxis_transform())
+                continue
+            for j, (b, label) in enumerate(batches):
+                ax.scatter(t3["timing"][m][k][b]["median"], row + (j - 1) * 0.18, s=40,
+                           color=SERIES[j], edgecolor=SURFACE, lw=1.5, zorder=2,
+                           label=label if row == 0 else None)
+        ax.set_xscale("log")
+        ax.set_title(titles[m], fontsize=11)
+        ax.set_xlabel("ms per 1,000 pictures, one CPU thread (log scale)")
+        ax.grid(axis="y", visible=False)
+    axes[0].set_yticks(range(len(order)), [NAMES[k] for k in order])
+    axes[0].invert_yaxis()
+    fig.suptitle("Time per 1,000 pictures: lower is faster", x=0.01, ha="left", fontsize=13,
+                 fontweight="semibold", color=TEXT)
+    fig.tight_layout(rect=(0, 0, 1, 0.93))
+    fig.legend(*axes[0].get_legend_handles_labels(), loc="upper right", ncol=3, fontsize=9,
+               bbox_to_anchor=(0.99, 0.99))
+    fig.savefig(out / "t3_speed.png", dpi=110)
+    plt.close(fig)
