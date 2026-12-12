@@ -1,0 +1,163 @@
+{
+ "settings": {
+  "epochs": 8,
+  "batch": 128,
+  "lr": 0.001,
+  "split": {
+   "seed": 0,
+   "val_per_class": 500
+  },
+  "loss": "cross-entropy mean",
+  "net": "784-1024-1024-10 relu"
+ },
+ "epochs": 8,
+ "per_seed": [
+  {
+   "seed": 0,
+   "acc_f32": 0.8877,
+   "acc_int8": 0.8879,
+   "change_pts": 0.019999999999997797,
+   "agree": 0.9982,
+   "n_disagree": 18,
+   "only_f32_right": 8,
+   "only_int8_right": 10,
+   "state_bytes_f32": 7457429,
+   "state_bytes_int8": 1874431,
+   "raw_bytes_f32": 7454760,
+   "raw_bytes_int8": 1869876
+  },
+  {
+   "seed": 1,
+   "acc_f32": 0.885,
+   "acc_int8": 0.8843,
+   "change_pts": -0.07000000000000339,
+   "agree": 0.9983,
+   "n_disagree": 17,
+   "only_f32_right": 12,
+   "only_int8_right": 5,
+   "state_bytes_f32": 7457429,
+   "state_bytes_int8": 1874431,
+   "raw_bytes_f32": 7454760,
+   "raw_bytes_int8": 1869876
+  },
+  {
+   "seed": 2,
+   "acc_f32": 0.8866,
+   "acc_int8": 0.8865,
+   "change_pts": -0.010000000000010001,
+   "agree": 0.9971,
+   "n_disagree": 29,
+   "only_f32_right": 12,
+   "only_int8_right": 11,
+   "state_bytes_f32": 7457429,
+   "state_bytes_int8": 1874431,
+   "raw_bytes_f32": 7454760,
+   "raw_bytes_int8": 1869876
+  },
+  {
+   "seed": 3,
+   "acc_f32": 0.883,
+   "acc_int8": 0.883,
+   "change_pts": 0.0,
+   "agree": 0.9977,
+   "n_disagree": 23,
+   "only_f32_right": 11,
+   "only_int8_right": 11,
+   "state_bytes_f32": 7457429,
+   "state_bytes_int8": 1874431,
+   "raw_bytes_f32": 7454760,
+   "raw_bytes_int8": 1869876
+  },
+  {
+   "seed": 4,
+   "acc_f32": 0.8872,
+   "acc_int8": 0.8867,
+   "change_pts": -0.04999999999999449,
+   "agree": 0.9969,
+   "n_disagree": 31,
+   "only_f32_right": 17,
+   "only_int8_right": 12,
+   "state_bytes_f32": 7457429,
+   "state_bytes_int8": 1874431,
+   "raw_bytes_f32": 7454760,
+   "raw_bytes_int8": 1869876
+  }
+ ],
+ "summary": {
+  "acc_f32": {
+   "mean": 0.8859,
+   "min": 0.883,
+   "max": 0.8877
+  },
+  "acc_int8": {
+   "mean": 0.88568,
+   "min": 0.883,
+   "max": 0.8879
+  },
+  "change_pts": {
+   "mean": -0.022000000000002018,
+   "min": -0.07000000000000339,
+   "max": 0.019999999999997797
+  },
+  "agree": {
+   "mean": 0.99764,
+   "min": 0.9969,
+   "max": 0.9983
+  },
+  "n_disagree": {
+   "mean": 23.6,
+   "min": 17.0,
+   "max": 31.0
+  },
+  "only_f32_right": {
+   "mean": 12.0,
+   "min": 8.0,
+   "max": 17.0
+  },
+  "only_int8_right": {
+   "mean": 9.8,
+   "min": 5.0,
+   "max": 12.0
+  },
+  "state_bytes_f32": {
+   "mean": 7457429.0,
+   "min": 7457429.0,
+   "max": 7457429.0
+  },
+  "state_bytes_int8": {
+   "mean": 1874431.0,
+   "min": 1874431.0,
+   "max": 1874431.0
+  },
+  "raw_bytes_f32": {
+   "mean": 7454760.0,
+   "min": 7454760.0,
+   "max": 7454760.0
+  },
+  "raw_bytes_int8": {
+   "mean": 1869876.0,
+   "min": 1869876.0,
+   "max": 1869876.0
+  }
+ },
+ "post": {
+  "size_mb": [
+   7.46,
+   1.87
+  ],
+  "ms_per_1000": [
+   34.6,
+   11.1
+  ],
+  "acc": [
+   87.87,
+   87.89
+  ],
+  "agree": 99.71
+ },
+ "env": {
+  "torch": "2.15.0",
+  "engine": "qnnpack",
+  "threads": 1
+ }
+}
