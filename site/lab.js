@@ -6,6 +6,10 @@ let layers = null, grid = null, current = null;
 const qlayers = {}; // per scheme, built once from the float weights
 const scheme = () => document.querySelector('input[name="scheme"]:checked').value;
 
+const bitsChosen = () => Number(document.querySelector('input[name="bits"]:checked').value);
+const scored = {}; // "bits-scheme" -> {acc, accFloat, agree}
+let worker = null;
+
 const mb = (b) => `${(b / 1e6).toFixed(2)} MB`;
 
 function pixels(b64) {
@@ -118,16 +122,54 @@ async function load() {
     buildGrid();
     markGrid();
     pick(current ?? 0);
+    await startWorker(meta, buf);
   } catch (e) {
     $("readout").textContent = `Could not load the network (${e.message}). Check your connection and try again.`;
     $("retry").hidden = false;
   }
 }
 
+// The "fewer bits" panel: scores run in a Worker; each result is kept, so going back is instant.
+async function startWorker(meta, buf) {
+  const [px, sub] = await Promise.all([
+    fetch("data/test1k.bin").then((r) => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }),
+    fetch("data/test1k.json").then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); }),
+  ]);
+  worker?.terminate();
+  worker = new Worker(new URL("./fewbits-worker.js", import.meta.url), { type: "module" });
+  worker.onmessage = ({ data }) => { scored[data.key] = data; showBits(); };
+  worker.onerror = () => { $("fb-result").textContent = "Scoring failed in this browser."; };
+  worker.postMessage({ type: "init", weights: buf.slice(0), meta, pixels: px, labels: sub.labels });
+  showBits();
+}
+
+function showBits() {
+  if (!worker) return;
+  const b = bitsChosen(), sc = scheme(), key = `${b}-${sc}`;
+  const r = scored[key];
+  const box = $("bits");
+  if (!r) {
+    box.setAttribute("aria-busy", "true");
+    $("fb-result").textContent = `Scoring 1,000 pictures with ${b}-bit weights…`;
+    if (!scored[`${key}-asked`]) {
+      scored[`${key}-asked`] = true;
+      worker.postMessage({ key, bits: b, perChannel: sc === "channel" });
+    }
+    return;
+  }
+  box.removeAttribute("aria-busy");
+  const pct = (v) => `${(100 * v).toFixed(1)}%`;
+  $("fb-result").textContent = `${b} bits per weight, one scale per ${sc === "channel" ? "row" : "layer"}: `
+    + `${pct(r.acc)} right on the first 1,000 test pictures (float network ${pct(r.accFloat)}); `
+    + `same answer as the float network on ${pct(r.agree)}.`;
+}
+
 $("retry").addEventListener("click", load);
+document.querySelectorAll('input[name="bits"]').forEach((r) => r.addEventListener("change", showBits));
 document.querySelectorAll('input[name="scheme"]').forEach((r) => r.addEventListener("change", () => {
   if (!layers) return;
   markGrid();
   if (current !== null) pick(current);
+  showBits();
 }));
 load();

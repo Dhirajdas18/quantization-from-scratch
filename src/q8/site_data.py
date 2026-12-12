@@ -1,4 +1,5 @@
-"""Files for the live lab: seed 0's float32 weights as a raw .bin and 24 test pictures. The lab
+"""Files for the live lab: seed 0's float32 weights as a raw .bin, 24 test pictures, and the first
+1,000 test pictures (uint8) the "fewer bits" panel scores. The lab
 computes both the float and the 8-bit answers itself (site/mlp.js, site/int8.js), one picture at a
 time; the "they disagree" marks are computed the same way, per weight-scale scheme."""
 
@@ -82,6 +83,8 @@ def build(out: Path = Path("site")) -> None:
     (out / "data").mkdir(parents=True, exist_ok=True)
     (out / "weights" / "mlp-s0.bin").write_bytes(blob)
     (out / "weights" / "mlp-s0.json").write_text(json.dumps(meta))
+    (out / "data" / "test1k.bin").write_bytes(np.round(X[:1000] * 255).astype(np.uint8).tobytes())
+    (out / "data" / "test1k.json").write_text(json.dumps({"labels": y[:1000].tolist()}))
     sizes = {"f32": quant.state_bytes(net), "int8": quant.state_bytes(quant.quantize(net))}
     grid = {"classes": list(data.CLASSES), "items": items, "sizes": sizes}
     (out / "data" / "grid.json").write_text(json.dumps(grid))

@@ -52,6 +52,23 @@
         <button type="button" id="retry" hidden>Try loading again</button>
       </aside>
     </div>
+
+    <section class="fewbits" aria-labelledby="fb-title">
+      <h2 id="fb-title">Fewer bits</h2>
+      <p class="fb-note">Round only the weights, to fewer bits, and keep the maths in float. Each
+        weight becomes one of 2<sup>b</sup>&nbsp;&minus;&nbsp;1 levels, spaced by a scale taken from
+        the largest weight, one per layer or one per row (the switch above). Your browser then scores
+        the first 1,000 test pictures with the rounded network.</p>
+      <fieldset class="mode" id="bits">
+        <legend>Bits per weight</legend>
+        <label><input type="radio" name="bits" value="8" checked> 8</label>
+        <label><input type="radio" name="bits" value="6"> 6</label>
+        <label><input type="radio" name="bits" value="4"> 4</label>
+        <label><input type="radio" name="bits" value="3"> 3</label>
+        <label><input type="radio" name="bits" value="2"> 2</label>
+      </fieldset>
+      <p class="fb-result" id="fb-result" aria-live="polite">Loading the test pictures…</p>
+    </section>
   </main>
   <script type="module" src="lab.js"></script>
 </body>
