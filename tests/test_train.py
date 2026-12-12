@@ -29,3 +29,17 @@ def test_fit_lowers_loss_on_small_slice():
     assert hist["train"][1] < hist["train"][0]
     assert len(hist["val"]) == 2 and 0 <= min(hist["val_acc"]) <= 1
     assert np.isfinite(hist["val"]).all()
+
+
+def test_key_1024_unchanged():
+    assert train.run_key(8) == train.run_key(8, width=1024) == "b5ae6cb1"
+
+
+def test_epochs_by_width_default(monkeypatch):
+    seen = {}
+    monkeypatch.setattr(train, "train", lambda seed, epochs, width: seen.update(e=epochs) or (
+        models.mlp(width), {}))
+    monkeypatch.setattr(train, "save", lambda *a: None)
+    monkeypatch.setattr(train, "RUNS", train.Path("/nonexistent-q8-runs"))
+    train.get(0, width=128)
+    assert seen["e"] == 15

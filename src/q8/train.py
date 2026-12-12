@@ -13,6 +13,9 @@ from q8 import data, models
 # epochs: fixed once by best_epoch on seed 0's validation loss over 30 epochs (see README).
 SETTINGS = {"epochs": 8, "batch": 128, "lr": 1e-3, "split": data.SPLIT,
             "loss": "cross-entropy mean", "net": "784-1024-1024-10 relu"}
+# Same rule per width (seed 0, 30 epochs, validation loss), fixed before any test number; 32 was
+# still improving at the 30-epoch cap.
+EPOCHS_BY_WIDTH = {32: 30, 128: 15, 512: 9, 1024: SETTINGS["epochs"]}
 RUNS = Path(os.environ.get("Q8_RUNS", "runs"))
 THREADS = 4
 
@@ -76,8 +79,10 @@ def save(path: Path, model: torch.nn.Module, hist: dict) -> None:
     tmp.replace(path)  # a half-written file never looks like a finished run
 
 
-def get(seed: int, epochs: int = SETTINGS["epochs"], width: int = 1024
+def get(seed: int, epochs: int | None = None, width: int = 1024
         ) -> tuple[torch.nn.Module, dict]:
+    """Cached net; epochs default to the fixed count for the width."""
+    epochs = epochs or EPOCHS_BY_WIDTH[width]
     path = RUNS / f"mlp-s{seed}-{run_key(epochs, width)}.pt"
     if path.exists():
         saved = torch.load(path, weights_only=True)
