@@ -14,7 +14,9 @@ answer as the full network on 99.76% of the 10,000 test pictures (99.69 to 99.83
 Test accuracy moves by −0.02 points on average (−0.07 to +0.02). The 8-bit arithmetic, rebuilt by
 hand in NumPy, gives PyTorch's outputs bit for bit. The 8-bit copy runs 2.7 times faster than
 float32 on an x86 server (Xeon), and 12 times slower on an Apple M6. Rounding only the weights,
-4 bits costs 0.1 points with one clipped scale per row, and 2 bits at least 6 points.
+4 bits costs 0.1 points with one clipped scale per row, and 2 bits at least 6 points. A float
+network of the same file size (393 wide) ties with the 8-bit copy: 8 bits pays only when space is
+tighter than the network needs.
 
 ## Features
 
@@ -22,7 +24,7 @@ float32 on an x86 server (Xeon), and 12 times slower on an Apple M6. Rounding on
 - [x] 8-bit arithmetic by hand in NumPy, equal to PyTorch bit for bit: one scale per layer and one per output row
 - [x] Speed, measured honestly: Apple Silicon and x86, every PyTorch int8 engine, torchao, and NumPy
 - [x] Where it breaks: 6, 4, 3 and 2 bits, smaller networks, outlier weights and clipped scales
-- [ ] The fair test: the 8-bit network against a plain float network of the same file size
+- [x] The fair test: the 8-bit network against a plain float network of the same file size, and accuracy against size
 
 ## Findings
 
@@ -218,6 +220,43 @@ float32 is 88.6%.
 - This is weight rounding only. The 8-bit copy above also rounds each layer's input, which changes
   more answers: at 8 bits, 23.6 per 10,000 against 19.4 for its weights alone.
 
+### The fair test: a smaller float network of the same file size ties
+
+Shrinking a big network to 8 bits should be compared with simply training a smaller float network
+that takes the same space. The widest float network no bigger on disk (`torch.save`) than the 8-bit
+1024-wide copy (1,874,431 bytes) is 784-393-393-10 (1,871,957 bytes). It was trained with the same
+recipe, for the 13 epochs its own seed-0 validation loss picked.
+
+| test accuracy, 5 seeds | mean | min to max |
+|---|---|---|
+| 1024 wide, 8-bit copy, one scale per layer (the post's method) | 88.57% | 88.30 to 88.79 |
+| 1024 wide, 8-bit copy, one scale per row | 88.60% | 88.29 to 88.81 |
+| 393 wide, float32, same file size | 88.75% | 88.02 to 89.13 |
+
+The ranges overlap and the 8-bit copy scores higher on 1 seed of 5, so neither wins. For this task
+the 1024-wide network is far bigger than it needs to be.
+
+![Test accuracy against raw size for every width at float32, int8 and int4](docs/t5_curve.png)
+
+Raw size here counts only the numbers: packed weights plus float32 biases and scales. The int4
+points round the weights only (one clipped scale per row, the 4-bit percentile chosen on validation
+in the previous section), since PyTorch has no 4-bit kernel to run them.
+
+| width | float32 | int8 (PyTorch) | int4 (weights only) |
+|---|---|---|---|
+| 32 | 87.31% at 106 kB | 87.24% at 27 kB | 83.30% at 14 kB |
+| 128 | 88.56% at 473 kB | 88.54% at 119 kB | 88.24% at 61 kB |
+| 393 | 88.75% at 1.87 MB | 88.79% at 470 kB | 88.61% at 240 kB |
+| 512 | 88.57% at 2.68 MB | 88.57% at 673 kB | 88.33% at 343 kB |
+| 1024 | 88.59% at 7.45 MB | 88.57% at 1.87 MB | 88.48% at 947 kB |
+
+- **From 128 wide up, accuracy stops rising:** float32 and int8 stay between 88.5 and 88.8% at
+  every width. Past that point extra width only adds bytes.
+- **Shrinking pays when space is tight.** At about 110 kB the float choice is the 32-wide network
+  (87.31%); the 128-wide network in 8 bits takes 119 kB and scores 88.54%, 1.2 points more. The
+  128-wide network in 4 bits beats the 32-wide float network at 61 kB, under 60% of its size.
+- **4 bits costs a little more than 8:** 0.1 to 0.3 points from 128 wide up, 4 points at 32 wide.
+
 ## Quick start
 
 ```bash
@@ -228,6 +267,7 @@ uv run q8 report 2        # the NumPy rebuild against PyTorch, about 2 minutes
 uv run q8 bench --out docs/data/t3_mac.json   # time every path here, about 2 minutes
 uv run q8 report 3        # merge with docs/data/t3_linux.json (from the "Speed benchmark" workflow)
 uv run q8 report 4        # bits, widths, clipping; trains 15 smaller networks if not cached
+uv run q8 report 5        # the same-size float rival (393 wide) and the size curve
 ```
 
 ```python
