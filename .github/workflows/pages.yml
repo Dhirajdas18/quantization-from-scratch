@@ -1,0 +1,40 @@
+name: Lab page
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+# No schedule: the page is built from code, the committed docs/data and site/.
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: false  # never cut off a deploy halfway
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      Q8_DOWNLOAD: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/q8
+          key: fashion-mnist-v1
+      - run: uv sync --locked
+      - run: uv run pytest -q
+      - run: uv run python scripts/build_site.py
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: _site
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
