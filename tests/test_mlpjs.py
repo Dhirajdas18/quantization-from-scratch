@@ -96,8 +96,7 @@ def test_shipped_grid_and_weights():
     assert hashlib.sha256(blob).hexdigest() == meta["sha256"]
     assert len(blob) == 4 * 1_863_690
     assert len(grid["items"]) == 24
-    for it in grid["items"]:
-        assert len(it["int8_top3"]) == 3 and it["int8_top3"][0]["p"] >= it["int8_top3"][1]["p"]
+    assert sum(it["disagree"] for it in grid["items"]) == 4
     assert grid["sizes"] == {"f32": 7_457_429, "int8": 1_874_431}
 
 

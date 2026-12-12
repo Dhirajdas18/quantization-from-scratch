@@ -103,6 +103,10 @@ button:disabled { opacity: 0.45; cursor: default; }
 .top.int8 .bar span { background: var(--c1); }
 .pair { display: grid; grid-template-columns: 1fr; gap: 0.9rem; }
 .pair section { display: grid; gap: 0.4rem; }
+.mode { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; align-items: center; font-size: 0.875rem; }
+.mode legend { color: var(--muted); float: left; margin-right: 0.5rem; padding: 0; }
+.mode label { display: inline-flex; gap: 0.35rem; align-items: center; cursor: pointer; }
+.mode input { accent-color: var(--ink); margin: 0; }
 .verdict { margin: 0; font-weight: 600; }
 .verdict.differ::before { content: ""; display: inline-block; width: 0.55rem; height: 0.55rem; border-radius: 50%; background: var(--never); margin-right: 0.45rem; vertical-align: 0.05em; }
 @media (prefers-reduced-motion: reduce) { .top .bar span { transition: none; } }

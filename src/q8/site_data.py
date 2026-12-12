@@ -1,5 +1,5 @@
-"""Files for the live lab: seed 0's float32 weights as a raw .bin, and 24 test pictures with the
-PyTorch int8 copy's top three answers (precomputed; the lab computes the float answers itself)."""
+"""Files for the live lab: seed 0's float32 weights as a raw .bin and 24 test pictures. The lab
+computes both the float and the 8-bit answers itself (site/mlp.js, site/int8.js)."""
 
 import base64
 import hashlib
@@ -7,7 +7,6 @@ import json
 from pathlib import Path
 
 import numpy as np
-import torch
 from torch import nn
 
 from q8 import data, quant, train
@@ -32,20 +31,15 @@ def grid_indices(y: np.ndarray, disagree: np.ndarray) -> list[int]:
     return per_class + [int(i) for i in shown]
 
 
-def _top3(p: np.ndarray) -> list[dict]:
-    return [{"c": int(c), "p": round(float(p[c]), 4)} for c in np.argsort(-p, kind="stable")[:3]]
-
-
 def build(out: Path = Path("site")) -> None:
     X, y = data.splits()["test"]
     net, _ = train.get(0)
     q = quant.quantize(net)
     lf, lq = quant.predict(net, X), quant.predict(q, X)
     idx = grid_indices(y, np.flatnonzero(lf.argmax(1) != lq.argmax(1)))
-    pq = torch.softmax(torch.from_numpy(lq[idx]), 1).numpy()
     raw = np.round(X[idx] * 255).astype(np.uint8)
     items = [{"index": i, "label": int(y[i]), "b64": base64.b64encode(raw[k].tobytes()).decode(),
-              "int8_top3": _top3(pq[k]), "disagree": bool(lf[i].argmax() != lq[i].argmax())}
+              "disagree": bool(lf[i].argmax() != lq[i].argmax())}
              for k, i in enumerate(idx)]
     blob, meta = weights_bin(net)
     (out / "weights").mkdir(parents=True, exist_ok=True)

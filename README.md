@@ -7,7 +7,7 @@ arithmetic is rebuilt by hand in NumPy and checked against it, and the speed is 
 one machine.
 
 **Live lab:** [dhirajdas18.github.io/quantization-from-scratch](https://dhirajdas18.github.io/quantization-from-scratch/):
-pick a clothing picture and see what the full-size network and its 8-bit copy each answer.
+pick a clothing picture and see what the full-size network and its 8-bit copy each answer, both computed in your browser, with one weight scale per layer or per row.
 
 **Result so far:** the 8-bit copy is 3.98 times smaller (7.46 MB to 1.87 MB) and gives the same
 answer as the full network on 99.76% of the 10,000 test pictures (99.69 to 99.83 over 5 seeds).
@@ -150,7 +150,7 @@ quant.state_bytes(net), quant.state_bytes(q)
 | `q8/quant.py` | The 8-bit copy with `quantize_dynamic` (one scale per layer or per row), file sizes, predictions and agreement |
 | `q8/numpy_int8.py` | The same 8-bit arithmetic by hand in NumPy, equal to PyTorch bit for bit |
 | `q8/report.py`, `q8/cli.py` | `q8 report <topic>`: charts and the numbers behind them in `docs/` |
-| `site/mlp.js` | The float network in JavaScript for the live lab, tested against NumPy through Node |
+| `site/mlp.js`, `site/int8.js` | The float network and its 8-bit arithmetic in JavaScript for the live lab, tested against NumPy through Node (the 8-bit one bit for bit) |
 
 - **Test pictures are only scored.** The epoch count came from validation loss; nothing is tuned on
   the test set.

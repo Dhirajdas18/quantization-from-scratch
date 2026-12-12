@@ -16,9 +16,10 @@
     <h1>8-bit network lab</h1>
     <p>A network with 1.86 million weights learned 10 kinds of clothing from Fashion-MNIST. Stored as
       32-bit floats it is <span id="size-f32">7.46 MB</span>. Rounded to 8-bit integers, one scale per
-      layer, it is <span id="size-int8">1.87 MB</span>. Pick a picture: the float network runs here
-      in your browser, next to the 8-bit copy’s answer from PyTorch. The last 4 pictures are ones
-      where the two copies disagree.</p>
+      layer, it is <span id="size-int8">1.87 MB</span>. Pick a picture: both run here in your
+      browser, the 8-bit one with the same integer arithmetic as PyTorch, to the last bit. The last 4
+      pictures, marked with a dot, are ones where the two disagree when PyTorch scores all 10,000
+      test pictures in one batch; scored one at a time, as here, a picture can come out differently.</p>
     <p class="source"><a href="https://github.com/Dhirajdas18/quantization-from-scratch">Code and findings on GitHub</a></p>
   </header>
 
@@ -37,8 +38,13 @@
             <ol class="top" id="top-f32" aria-labelledby="t-f32"></ol>
           </section>
           <section>
-            <p class="top-title" id="t-int8">8-bit copy, from PyTorch (precomputed)</p>
+            <p class="top-title" id="t-int8">8-bit copy, running live</p>
             <ol class="top int8" id="top-int8" aria-labelledby="t-int8"></ol>
+            <fieldset class="mode">
+              <legend>Weight scale</legend>
+              <label><input type="radio" name="scheme" value="tensor" checked> one per layer</label>
+              <label><input type="radio" name="scheme" value="channel"> one per row</label>
+            </fieldset>
           </section>
         </div>
         <p class="verdict" id="verdict" aria-hidden="true"></p>

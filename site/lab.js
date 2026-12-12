@@ -1,7 +1,10 @@
+import { forwardInt8, pixelsToInput, quantizeLayers } from "./int8.js";
 import { forward, loadWeights, softmax } from "./mlp.js";
 
 const $ = (id) => document.getElementById(id);
 let layers = null, grid = null, current = null;
+const qlayers = {}; // per scheme, built once from the float weights
+const scheme = () => document.querySelector('input[name="scheme"]:checked').value;
 
 const mb = (b) => `${(b / 1e6).toFixed(2)} MB`;
 
@@ -48,8 +51,10 @@ function pick(k) {
   document.querySelectorAll(".photos button").forEach((b, i) => b.setAttribute("aria-pressed", String(i === k)));
   const px = pixels(it.b64);
   draw($("big"), px);
-  const f = top3(softmax(forward(layers, Float32Array.from(px, (v) => v / 255))));
-  const q = it.int8_top3;
+  const x = pixelsToInput(px);
+  qlayers[scheme()] ??= quantizeLayers(layers, scheme() === "channel");
+  const f = top3(softmax(forward(layers, x)));
+  const q = top3(softmax(forwardInt8(qlayers[scheme()], x)));
   fillTop($("top-f32"), f);
   fillTop($("top-int8"), q);
   const name = (c) => grid.classes[c];
@@ -60,7 +65,7 @@ function pick(k) {
   $("verdict").className = `verdict ${same ? "same" : "differ"}`;
   const right = (c) => (c === it.label ? "right" : "wrong");
   $("readout").textContent = `Test picture ${it.index}, really ${name(it.label)}. Float network: ${name(f[0].c)}, ${(100 * f[0].p).toFixed(1)}%, ${right(f[0].c)}. `
-    + `8-bit copy: ${name(q[0].c)}, ${(100 * q[0].p).toFixed(1)}%, ${right(q[0].c)}. ${same ? "They agree." : "They disagree."}`;
+    + `8-bit copy, one scale per ${scheme() === "channel" ? "row" : "layer"}: ${name(q[0].c)}, ${(100 * q[0].p).toFixed(1)}%, ${right(q[0].c)}. ${same ? "They agree." : "They disagree."}`;
 }
 
 function buildGrid() {
@@ -102,4 +107,7 @@ async function load() {
 }
 
 $("retry").addEventListener("click", load);
+document.querySelectorAll('input[name="scheme"]').forEach((r) => r.addEventListener("change", () => {
+  if (layers && current !== null) pick(current);
+}));
 load();
