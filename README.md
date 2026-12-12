@@ -9,7 +9,7 @@ one machine.
 **Live lab:** [dhirajdas18.github.io/quantization-from-scratch](https://dhirajdas18.github.io/quantization-from-scratch/):
 pick a clothing picture and see what the full-size network and its 8-bit copy each answer, both computed in your browser, with one weight scale per layer or per row; then round the weights to 6, 4, 3 or 2 bits and score 1,000 test pictures live.
 
-**Result so far:** the 8-bit copy is 3.98 times smaller (7.46 MB to 1.87 MB) and gives the same
+**Result:** the 8-bit copy is 3.98 times smaller (7.46 MB to 1.87 MB) and gives the same
 answer as the full network on 99.76% of the 10,000 test pictures (99.69 to 99.83 over 5 seeds).
 Test accuracy moves by −0.02 points on average (−0.07 to +0.02). The 8-bit arithmetic, rebuilt by
 hand in NumPy, gives PyTorch's outputs bit for bit. The 8-bit copy runs 2.7 times faster than
@@ -256,6 +256,22 @@ in the previous section), since PyTorch has no 4-bit kernel to run them.
   (87.31%); the 128-wide network in 8 bits takes 119 kB and scores 88.54%, 1.2 points more. The
   128-wide network in 4 bits beats the 32-wide float network at 61 kB, under 60% of its size.
 - **4 bits costs a little more than 8:** 0.1 to 0.3 points from 128 wide up, 4 points at 32 wide.
+
+### When shrinking pays
+
+| Question | Answer on this network | Section |
+|---|---|---|
+| Does the 8-bit copy keep the answers? | Same answer on 99.76% of test pictures; accuracy −0.02 points | 8 bits per weight |
+| How much smaller? | 3.98 times on disk (7.46 to 1.87 MB) | 8 bits per weight |
+| Is it faster? | Depends on the engine: 2.7 to 5.9 times faster on an x86 server, 12 times slower on an Apple M6 | Speed |
+| How few bits for the weights? | 6 bits cost nothing; 4 bits −0.1 and 3 bits −0.7 points with one clipped scale per row; 2 bits at least −6 | Where it breaks |
+| What breaks it first? | A scale set by the largest weight (2.2 to 2.5 times the 99.9th percentile), and small networks | Where it breaks |
+| Better than a smaller float network? | Not at the post's size (a tie); yes when space is tight (+1.2 points at about 110 kB) | The fair test |
+
+Shrink a network to 8 bits when the size limit is below what the task needs in float and the
+machine it runs on has fast int8 kernels (x86 servers here; check yours, since PyTorch's ARM
+kernels were slower than float on this Mac). Below 8 bits, clip the scale and use one per row.
+Before shrinking, train a smaller float network that fits the same space: here it scored the same.
 
 ## Quick start
 
