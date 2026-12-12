@@ -10,7 +10,7 @@ import io
 import numpy as np
 import torch
 from torch import nn
-from torch.ao.quantization import quantize_dynamic
+from torch.ao.quantization import per_channel_dynamic_qconfig, quantize_dynamic
 
 ENGINE = "qnnpack"
 
@@ -25,6 +25,13 @@ def quantize(net: nn.Module) -> nn.Module:
         raise RuntimeError(f"this torch build has no {ENGINE} int8 engine (has {engines()})")
     torch.backends.quantized.engine = ENGINE
     return quantize_dynamic(net, {nn.Linear}, dtype=torch.qint8, inplace=False)
+
+
+def quantize_per_channel(net: nn.Module) -> nn.Module:
+    """Same, but one weight scale per output row instead of one per layer."""
+    quantize(nn.Sequential())  # engine check and selection
+    return quantize_dynamic(net, {nn.Linear: per_channel_dynamic_qconfig}, dtype=torch.qint8,
+                            inplace=False)
 
 
 def state_bytes(m: nn.Module) -> int:
