@@ -129,7 +129,16 @@ RUN_GROUPS = {"mac": "mac_t1", "linux": "linux_t1", "mac_all": "mac_tall",
 def merge_runs(runs: list[dict]) -> dict:
     """Several independent runs of one benchmark: per variant and batch, the median of the runs'
     medians and the lowest and highest run. Answers are from the first run; agreement of every
-    run is kept so a run that answered differently shows."""
+    run is kept so a run that answered differently shows. Runs from different machines, thread
+    counts or versions, or with different variants, are refused."""
+    same = ("cpu", "threads", "torch", "system")
+    for r in runs[1:]:
+        if any(r["env"].get(k) != runs[0]["env"].get(k) for k in same):
+            setups = [{k: x["env"].get(k) for k in same} for x in runs]
+            raise ValueError(f"runs differ in setup: {setups}")
+        if set(r["timing"]) != set(runs[0]["timing"]):
+            diff = set(r["timing"]) ^ set(runs[0]["timing"])
+            raise ValueError(f"runs timed different variants: {diff}")
     timing = {k: {b: {"median": float(np.median([r["timing"][k][b]["median"] for r in runs])),
                       "run_min": min(r["timing"][k][b]["median"] for r in runs),
                       "run_max": max(r["timing"][k][b]["median"] for r in runs),
@@ -148,6 +157,9 @@ def topic3(out: Path = Path("docs"), charts: bool = True) -> dict:
         files = sorted((out / "data" / "t3").glob(f"{stem}_r*.json"))
         if files:
             groups[name] = merge_runs([json.loads(f.read_text()) for f in files])
+    missing = [m for m in ("mac", "linux") if m not in groups]
+    if missing:  # the chart and README need both machines; never overwrite t3.json without them
+        raise FileNotFoundError(f"no docs/data/t3/ runs for {missing}")
     speedup = {m: {k: {b: g["timing"]["torch_f32"][b]["median"] / t["median"]
                        for b, t in v.items()} for k, v in g["timing"].items()}
                for m, g in groups.items()}

@@ -90,6 +90,26 @@ def test_report_topic3_merges(tmp_path):
     assert "apple" not in t3["machines"]
 
 
+def test_merge_runs_refuses_mixed_machines():
+    import pytest
+    t = {"median": 1.0, "min": 1.0, "p90": 1.0}
+    run = lambda cpu, ks=("a",): {"env": {"cpu": cpu, "threads": 1}, "quality": {},  # noqa: E731
+                                  "timing": {k: {"1": t} for k in ks}}
+    with pytest.raises(ValueError, match="setup"):
+        report.merge_runs([run("8573C"), run("6975P-C")])
+    with pytest.raises(ValueError, match="variants"):
+        report.merge_runs([run("x"), run("x", ("a", "b"))])
+
+
+def test_topic3_needs_both_machines(tmp_path):
+    import pytest
+    (tmp_path / "data" / "t3").mkdir(parents=True)
+    (tmp_path / "data" / "t3.json").write_text("{}")
+    with pytest.raises(FileNotFoundError, match="linux"):
+        report.topic3(tmp_path, charts=False)
+    assert (tmp_path / "data" / "t3.json").read_text() == "{}"
+
+
 def test_pick_pct_ties_to_less_clipping():
     assert report.pick_pct({100.0: 0.8, 99.9: 0.85, 99.0: 0.85, 95.0: 0.7}) == 99.9
     assert report.pick_pct({100.0: 0.8, 99.0: 0.8}) == 100.0

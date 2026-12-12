@@ -133,8 +133,8 @@ The same seed-0 network on two machines: this Mac (Apple M6, 12 cores) and a Git
 runner (Intel Xeon Platinum 8573C, 4 cores; a shared cloud machine). Rule: 5 warm-up calls, then
 the median of 50 calls (1,000 for single pictures), in two passes with the order reversed (the
 slower pass counts). Every benchmark was run 3 separate times and the tables show the median of
-the 3 runs: 113 of 135 timings varied by 5% or less between runs, the graphics-chip rows by up to
-45% (all ranges in `docs/data/t3.json`). PyTorch 2.15 on both.
+the 3 runs: 114 of 135 timings varied by 5% or less between runs; the widest, MLX on the
+graphics chip in batches of 64, by 70% (all ranges in `docs/data/t3.json`). PyTorch 2.15 on both.
 
 ![Time per 1,000 pictures for every path on both machines, one thread](docs/t3_speed.png)
 
@@ -183,13 +183,13 @@ zero pixels and the first layer 48 zero columns (same answers). Core ML 9.0, MLX
 
 | ms per 1,000 pictures | batches of 1,000 | batches of 64 | one at a time | same answer as float |
 |---|---|---|---|---|
-| Core ML int8 weights and inputs, Neural Engine | **0.29** | 2.55 | 31.6 | 99.76% |
-| Core ML float16, Neural Engine | 0.37 | 2.61 | 30.8 | 100% |
-| Core ML int8 weights, graphics chip | 0.67 | 4.24 | 32.0 | 99.85% |
-| MLX int8 weights, graphics chip | 0.71 | 5.46 | 174 | 99.93% |
+| Core ML int8 weights and inputs, Neural Engine | **0.29** | 2.56 | 31.8 | 99.76% |
+| Core ML float16, Neural Engine | 0.37 | 2.53 | 31.1 | 100% |
+| Core ML int8 weights, graphics chip | 0.67 | 4.26 | 34.0 | 99.85% |
+| MLX int8 weights, graphics chip | 0.73 | 5.13 | 174 | 99.93% |
 | PyTorch float32, Mac, all 12 cores | 2.20 | 5.51 | **21.0** | 100% |
 | PyTorch int8 (oneDNN), Xeon, all 4 cores | 4.32 | 7.80 | 164 | 99.71% |
-| MLX int8 weights, CPU | 205 | 205 | 232 | 99.93% |
+| MLX int8 weights, CPU | 205 | 204 | 228 | 99.93% |
 
 - **On the Neural Engine the 8-bit network takes 0.29 ms per 1,000 pictures**: 15 times less than
   the Xeon's fastest 8-bit path on all 4 of its cores, 26 times less than on one, and 7.6 times

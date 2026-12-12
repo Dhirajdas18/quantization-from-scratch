@@ -25,7 +25,8 @@ def main() -> None:
     r.add_argument("topic", type=int)
     b = sub.add_parser("bench")
     b.add_argument("--out", required=True)
-    b.add_argument("--threads", default="1", help='"1" (the post\'s setting) or "all" cores')
+    b.add_argument("--threads", default="1", choices=["1", "all"],
+                   help='"1" (the post\'s setting) or "all" cores')
     ap = sub.add_parser("bench-apple")
     ap.add_argument("--out", required=True)
     a = p.parse_args()
@@ -53,7 +54,7 @@ def main() -> None:
         from q8 import bench, data, site_data
         warnings.simplefilter("ignore")
         X, y = data.splits()["test"]
-        threads = 1 if a.threads == "1" else os.cpu_count()
+        threads = 1 if a.threads == "1" else (os.cpu_count() or 1)
         res = bench.run(site_data.load_shipped(), X, y, threads=threads)
         Path(a.out).parent.mkdir(parents=True, exist_ok=True)
         Path(a.out).write_text(json.dumps(res, indent=1))

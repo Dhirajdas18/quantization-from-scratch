@@ -94,8 +94,10 @@ def mlx_variants(net: nn.Module) -> dict[str, Callable]:
 
 def run(net: nn.Module, X: np.ndarray, y: np.ndarray, Xcal: np.ndarray, tmp: Path,
         batches=(1, 64, 1000)) -> dict:
-    """q8.bench's rule (warm-up 5, median, slower of 2 passes) with PyTorch float32 on 1 thread as
-    the yardstick. Core ML and MLX pick their own threads and chips."""
+    """q8.bench's rule (warm-up 5, median, slower of 2 passes). torch_f32 is here as the answer key
+    and a same-process reference; its matrix maths runs in Accelerate, which set_num_threads does
+    not limit, so it is not a one-thread timing (that is `q8 bench --threads 1`). Core ML and MLX
+    pick their own threads and chips."""
     import coremltools as ct
     import mlx.core as mx
 
@@ -104,7 +106,7 @@ def run(net: nn.Module, X: np.ndarray, y: np.ndarray, Xcal: np.ndarray, tmp: Pat
     mlx = mlx_variants(net)
     timing, quality, agree_1k = {}, {}, {}
     for b in batches:
-        fns = {"torch_f32": lambda Xb: net(torch.from_numpy(Xb)).detach().numpy(),
+        fns = {"torch_f32": bench._torch_fn(net),  # same code as q8.bench's baseline
                **coreml_variants(net, b, Xcal, tmp), **mlx}
         if b == 1000:  # answers on every test picture, in calls of 1,000
             z = {k: np.concatenate([f(X[i:i + b]) for i in range(0, len(X), b)])
@@ -126,6 +128,7 @@ def run(net: nn.Module, X: np.ndarray, y: np.ndarray, Xcal: np.ndarray, tmp: Pat
                                                    key=lambda t: t["median"])
     return {"env": {**bench.env(), "coremltools": ct.__version__, "mlx": mx.__version__},
             "timing": timing, "quality": quality, "agree_first_1000_by_batch": agree_1k,
-            "rule": "5 warm-up calls; median of repeats; slower of 2 passes; PyTorch on 1 "
-                    "thread, Core ML and MLX choose their own threads and chips; Core ML "
+            "rule": "5 warm-up calls; median of repeats; slower of 2 passes; torch_f32 is a "
+                    "same-process reference with Accelerate's default threads (not 1 thread); "
+                    "Core ML and MLX choose their own threads and chips; Core ML "
                     "calibrated on 256 training pictures"}
